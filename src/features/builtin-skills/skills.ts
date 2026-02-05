@@ -91,7 +91,7 @@ const server = http.createServer((req, res) => {
   res.end("Not Found");
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, "127.0.0.1", () => {
   console.log(\\\`Debug server listening on http://localhost:\\\${PORT}\\\`);
   console.log(\\\`Log file: \\\${LOG_FILE}\\\`);
   console.log("Endpoints:");
