@@ -23,13 +23,13 @@ describe("loadBuiltinCommands", () => {
     expect(commands["debug"]).toBeUndefined()
   })
 
-  test("should have 7 builtin commands total", () => {
+  test("should have 8 builtin commands total", () => {
     // #given / #when
     const commands = loadBuiltinCommands()
 
-    // #then - all 7 commands present
+    // #then - all 8 commands present
     const commandNames = Object.keys(commands)
-    expect(commandNames).toHaveLength(7)
+    expect(commandNames).toHaveLength(8)
     expect(commandNames).toContain("init-deep")
     expect(commandNames).toContain("ralph-loop")
     expect(commandNames).toContain("ulw-loop")
@@ -37,5 +37,6 @@ describe("loadBuiltinCommands", () => {
     expect(commandNames).toContain("refactor")
     expect(commandNames).toContain("start-work")
     expect(commandNames).toContain("debug")
+    expect(commandNames).toContain("stop-continuation")
   })
 })

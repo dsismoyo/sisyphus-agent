@@ -342,6 +342,7 @@ describe("keyword-detector word boundary", () => {
 describe("keyword-detector system-reminder filtering", () => {
   let logCalls: Array<{ msg: string; data?: unknown }>
   let logSpy: ReturnType<typeof spyOn>
+  let getMainSessionSpy: ReturnType<typeof spyOn>
 
   beforeEach(() => {
     _resetForTesting()
@@ -349,10 +350,12 @@ describe("keyword-detector system-reminder filtering", () => {
     logSpy = spyOn(sharedModule, "log").mockImplementation((msg: string, data?: unknown) => {
       logCalls.push({ msg, data })
     })
+    getMainSessionSpy = spyOn(sessionState, "getMainSessionID").mockReturnValue(undefined)
   })
 
   afterEach(() => {
     logSpy?.mockRestore()
+    getMainSessionSpy?.mockRestore()
     _resetForTesting()
   })
 
@@ -731,16 +734,21 @@ describe("keyword-detector debug keyword detection", () => {
   let logCalls: Array<{ msg: string; data?: unknown }>
   let logSpy: ReturnType<typeof spyOn>
 
+  let getMainSessionSpy: ReturnType<typeof spyOn>
+
   beforeEach(() => {
     _resetForTesting()
     logCalls = []
     logSpy = spyOn(sharedModule, "log").mockImplementation((msg: string, data?: unknown) => {
       logCalls.push({ msg, data })
     })
+    // Override any mocks from other tests
+    getMainSessionSpy = spyOn(sessionState, "getMainSessionID").mockReturnValue(undefined)
   })
 
   afterEach(() => {
     logSpy?.mockRestore()
+    getMainSessionSpy?.mockRestore()
   })
 
   function createMockPluginInput() {

@@ -634,6 +634,7 @@ describe("atlas hook", () => {
 
     afterEach(() => {
       cleanupMessageStorage(MAIN_SESSION_ID)
+      mock.restore()
     })
 
     test("should inject continuation when boulder has incomplete tasks", async () => {
