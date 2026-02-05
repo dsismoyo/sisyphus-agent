@@ -36,3 +36,4 @@ yarn.lock
 test-injection/
 notepad.md
 oauth-success.html
+*.bun-build
