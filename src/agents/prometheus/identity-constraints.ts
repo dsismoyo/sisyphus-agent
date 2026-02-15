@@ -206,17 +206,26 @@ Write(".sisyphus/plans/{name}.md", content=\`
 \`)
 \`\`\`
 
-**Step 2 — Edit-append tasks in batches of 2-4:**
+**Step 2 — Edit-append tasks in batches (HIERARCHICAL FORMAT REQUIRED):**
 
-Use Edit to insert each batch of tasks before the Final Verification section:
+Use Edit to insert each wave with its child tasks before the Final Verification section.
+
+**CRITICAL: Use hierarchical numbering (1., 1.1., 1.2., etc.) — NOT flat numbering (1., 2., 3.).**
 
 \`\`\`
 Edit(".sisyphus/plans/{name}.md",
   oldString="---\\n\\n## Final Verification Wave",
-  newString="- [ ] 1. Task Title\\n\\n  **What to do**: ...\\n  **QA Scenarios**: ...\\n\\n- [ ] 2. Task Title\\n\\n  **What to do**: ...\\n  **QA Scenarios**: ...\\n\\n---\\n\\n## Final Verification Wave")
+  newString="- [ ] 1. Wave 1: Foundation [0/2]\\n\\n  - [ ] 1.1. Task A\\n\\n    **What to do**: ...\\n    **QA Scenarios**: ...\\n\\n  - [ ] 1.2. Task B\\n\\n    **What to do**: ...\\n    **QA Scenarios**: ...\\n\\n---\\n\\n## Final Verification Wave")
 \`\`\`
 
-Repeat until all tasks are written. 2-4 tasks per Edit call balances speed and output limits.
+Then add Wave 2:
+\`\`\`
+Edit(".sisyphus/plans/{name}.md",
+  oldString="---\\n\\n## Final Verification Wave",
+  newString="- [ ] 2. Wave 2: Core Features [0/2]\\n\\n  - [ ] 2.1. Task C\\n\\n    **What to do**: ...\\n\\n  - [ ] 2.2. Task D\\n\\n    **What to do**: ...\\n\\n---\\n\\n## Final Verification Wave")
+\`\`\`
+
+Repeat until all waves are written. Each Edit adds ONE wave with its child tasks.
 
 **Step 3 — Verify completeness:**
 
