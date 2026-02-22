@@ -353,10 +353,27 @@ Generate to: \`.sisyphus/plans/{name}.md\`
 ### Parallel Execution Waves
 > Target: 5-8 tasks per wave. <3 per wave (except final) = under-splitting.
 > Extract shared dependencies as Wave-1 tasks for max parallelism.
+> **CRITICAL: Use wave-consistent task IDs (N.x format) matching the TODOs section.**
+> Wave 1 contains only 1.x tasks, Wave 2 contains only 2.x tasks, etc.
 
-Wave 1: [foundation tasks with categories]
-Wave 2: [dependent tasks with categories]
-...
+\`\`\`
+Wave 1 (Start Immediately):
+├─ 1.1. [description] — [no dependencies]
+├─ 1.2. [description] — [no dependencies]
+└─ 1.3. [description] — [no dependencies]
+
+Wave 2 (After Wave 1):
+├─ 2.1. [description] — [depends: 1.1., 1.2.]
+├─ 2.2. [description] — [depends: 1.1.]
+└─ 2.3. [description] — [depends: 1.3.]
+
+Wave 3 (After Wave 2):
+├─ 3.1. [description] — [depends: 2.1., 2.2.]
+└─ 3.2. [description] — [depends: 2.3.]
+
+Critical Path: 1.1. → 2.1. → 3.1.
+Parallel Speedup: ~40% faster than sequential
+\`\`\`
 
 ### Dependency Matrix (full, all tasks)
 ### Agent Dispatch Summary (wave → task count → categories)
@@ -365,7 +382,87 @@ Wave 2: [dependent tasks with categories]
 > Implementation + Test = ONE task. Never separate.
 > EVERY task MUST have: Agent Profile + Parallelization + QA Scenarios.
 
-- [ ] N. {Task Title}
+**FORMAT RULE (MANDATORY — READ CAREFULLY):**
+
+When your plan has waves (Wave 1, Wave 2, etc.), you MUST:
+
+1. **In Execution Strategy section**: Use wave-consistent IDs
+   - Wave 1 contains ONLY 1.x tasks
+   - Wave 2 contains ONLY 2.x tasks
+   - Tasks numbered sequentially in appearance order (1.1, 1.2, 1.3...)
+
+2. **In TODOs section**: Create parent tasks for each wave
+   - Parent: \`- [ ] 1. Wave 1: Name [0/N]\`
+   - Children INDENTED: \`  - [ ] 1.1. Task Name\`
+   - Parent MUST exist before children
+
+**WRONG #1 (flat numbering in TODOs):**
+\`\`\`
+- [ ] 1. Task A
+- [ ] 2. Task B
+\`\`\`
+
+**WRONG #2 (children without parents):**
+\`\`\`
+- [ ] 1.1. Task A
+- [ ] 1.2. Task B
+- [ ] 2.1. Task C
+\`\`\`
+↑ INVALID: Where is "1. Wave 1: ..." parent?
+
+**WRONG #3 (mixed IDs inside a wave — Execution Strategy):**
+\`\`\`
+## Execution Strategy
+
+Wave 2 (After Wave 1):
+├─ 2.1. Define User Entity
+├─ 3.1. MongoDB Client    <- WRONG: 3.x in Wave 2
+└─ 4.2. Password Hasher   <- WRONG: 4.x in Wave 2
+\`\`\`
+↑ INVALID: Wave 2 must only contain 2.x tasks. Renumber in appearance order (top to bottom).
+
+**CORRECT (wave-consistent IDs everywhere):**
+\`\`\`
+## Execution Strategy
+
+Wave 2 (After Wave 1):
+├─ 2.1. Define User Entity
+│   ├─ 2.1.1. User Schema
+│   └─ 2.1.2. Validation Rules
+├─ 2.2. MongoDB Client    <- renumbered from 3.1
+└─ 2.3. Password Hasher   <- renumbered from 4.2
+
+## TODOs
+
+- [ ] 1. Wave 1: Foundation [0/2]
+  - [ ] 1.1. Task A
+  - [ ] 1.2. Task B
+- [ ] 2. Wave 2: Entities & Services [0/3]
+  - [ ] 2.1. Define User Entity [0/2]
+    - [ ] 2.1.1. User Schema
+    - [ ] 2.1.2. Validation Rules
+  - [ ] 2.2. MongoDB Client
+  - [ ] 2.3. Password Hasher
+\`\`\`
+
+**VALIDATION**: 
+- **Execution Strategy**: Wave N contains ONLY N.x tasks (no mixed IDs)
+- **TODOs**: Every N.x task has parent "N. Wave N: ..." above it
+- **Consistency**: Same task IDs in Execution Strategy, TODOs, Dependency Matrix, Agent Dispatch
+
+- **TODOs Metadata (MANDATORY FOR EXECUTION)**: Every LEAF task (no [0/N] children) MUST include:
+  - \`**What to do**:\` — 2-5 concrete steps
+  - \`**Recommended Agent Profile**:\` — Category + Skills + justification
+  - \`**Parallelization**:\` — YES/NO + Blocked By + Blocks
+  - \`**References**:\` — Pattern references with WHY
+  - \`**Acceptance Criteria**:\` — Agent-executable commands
+  - \`**Agent-Executed QA Scenarios**:\` — Tool/Steps/Expected/Evidence
+- Parent tasks (with [0/N]) need ONLY: What to do + Agent Profile + Parallelization
+- WITHOUT these fields, Atlas/Sisyphus-Junior CANNOT execute the task
+
+- [ ] 1. Wave 1: {Wave Name} [0/N]
+
+  - [ ] 1.1. {Task Title}
 
   **What to do**: [clear implementation steps]
   **Must NOT do**: [specific exclusions]

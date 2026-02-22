@@ -4,7 +4,7 @@ import { createOhMyOpenCodeJsonSchema } from "./build-schema-document"
 describe("build-schema-document", () => {
   test("generates schema with skills property", () => {
     // given
-    const expectedDraft = "http://json-schema.org/draft-07/schema#"
+    const expectedDraft = "https://json-schema.org/draft/2020-12/schema"
 
     // when
     const schema = createOhMyOpenCodeJsonSchema()

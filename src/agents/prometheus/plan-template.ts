@@ -100,44 +100,44 @@ Evidence saved to \`.sisyphus/evidence/task-{N}-{scenario-slug}.{ext}\`.
 
 \`\`\`
 Wave 1 (Start Immediately — foundation + scaffolding):
-├── Task 1: Project scaffolding + config [quick]
-├── Task 2: Design system tokens [quick]
-├── Task 3: Type definitions [quick]
-├── Task 4: Schema definitions [quick]
-├── Task 5: Storage interface + in-memory impl [quick]
-├── Task 6: Auth middleware [quick]
-└── Task 7: Client module [quick]
+├── 1. Project scaffolding + config [quick]
+├── 2. Design system tokens [quick]
+├── 3. Type definitions [quick]
+├── 4. Schema definitions [quick]
+├── 5. Storage interface + in-memory impl [quick]
+├── 6. Auth middleware [quick]
+└── 7. Client module [quick]
 
 Wave 2 (After Wave 1 — core modules, MAX PARALLEL):
-├── Task 8: Core business logic (depends: 3, 5, 7) [deep]
-├── Task 9: API endpoints (depends: 4, 5) [unspecified-high]
-├── Task 10: Secondary storage impl (depends: 5) [unspecified-high]
-├── Task 11: Retry/fallback logic (depends: 8) [deep]
-├── Task 12: UI layout + navigation (depends: 2) [visual-engineering]
-├── Task 13: API client + hooks (depends: 4) [quick]
-└── Task 14: Telemetry middleware (depends: 5, 10) [unspecified-high]
+├── 8. Core business logic (depends: 3, 5, 7) [deep]
+├── 9. API endpoints (depends: 4, 5) [unspecified-high]
+├── 10. Secondary storage impl (depends: 5) [unspecified-high]
+├── 11. Retry/fallback logic (depends: 8) [deep]
+├── 12. UI layout + navigation (depends: 2) [visual-engineering]
+├── 13. API client + hooks (depends: 4) [quick]
+└── 14. Telemetry middleware (depends: 5, 10) [unspecified-high]
 
 Wave 3 (After Wave 2 — integration + UI):
-├── Task 15: Main route combining modules (depends: 6, 11, 14) [deep]
-├── Task 16: UI data visualization (depends: 12, 13) [visual-engineering]
-├── Task 17: Deployment config A (depends: 15) [quick]
-├── Task 18: Deployment config B (depends: 15) [quick]
-├── Task 19: Deployment config C (depends: 15) [quick]
-└── Task 20: UI request log + build (depends: 16) [visual-engineering]
+├── 15. Main route combining modules (depends: 6, 11, 14) [deep]
+├── 16. UI data visualization (depends: 12, 13) [visual-engineering]
+├── 17. Deployment config A (depends: 15) [quick]
+├── 18. Deployment config B (depends: 15) [quick]
+├── 19. Deployment config C (depends: 15) [quick]
+└── 20. UI request log + build (depends: 16) [visual-engineering]
 
 Wave 4 (After Wave 3 — verification):
-├── Task 21: Integration tests (depends: 15) [deep]
-├── Task 22: UI QA - Playwright (depends: 20) [unspecified-high]
-├── Task 23: E2E QA (depends: 21) [deep]
-└── Task 24: Git cleanup + tagging (depends: 21) [git]
+├── 21. Integration tests (depends: 15) [deep]
+├── 22. UI QA - Playwright (depends: 20) [unspecified-high]
+├── 23. E2E QA (depends: 21) [deep]
+└── 24. Git cleanup + tagging (depends: 21) [git]
 
 Wave FINAL (After ALL tasks — independent review, 4 parallel):
-├── Task F1: Plan compliance audit (oracle)
-├── Task F2: Code quality review (unspecified-high)
-├── Task F3: Real manual QA (unspecified-high)
-└── Task F4: Scope fidelity check (deep)
+├── F1. Plan compliance audit (oracle)
+├── F2. Code quality review (unspecified-high)
+├── F3. Real manual QA (unspecified-high)
+└── F4. Scope fidelity check (deep)
 
-Critical Path: Task 1 → Task 5 → Task 8 → Task 11 → Task 15 → Task 21 → F1-F4
+Critical Path: 1. → 5. → 8. → 11. → 15. → 21. → F1.-F4.
 Parallel Speedup: ~70% faster than sequential
 Max Concurrent: 7 (Waves 1 & 2)
 \`\`\`
