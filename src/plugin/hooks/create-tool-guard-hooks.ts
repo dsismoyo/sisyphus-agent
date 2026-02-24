@@ -13,6 +13,7 @@ import {
   createWriteExistingFileGuardHook,
   createHashlineReadEnhancerHook,
   createJsonErrorRecoveryHook,
+  createDefinitionGatesHook,
 } from "../../hooks"
 import {
   getOpenCodeVersion,
@@ -33,6 +34,7 @@ export type ToolGuardHooks = {
   writeExistingFileGuard: ReturnType<typeof createWriteExistingFileGuardHook> | null
   hashlineReadEnhancer: ReturnType<typeof createHashlineReadEnhancerHook> | null
   jsonErrorRecovery: ReturnType<typeof createJsonErrorRecoveryHook> | null
+  definitionGates: ReturnType<typeof createDefinitionGatesHook> | null
 }
 
 export function createToolGuardHooks(args: {
@@ -105,6 +107,10 @@ export function createToolGuardHooks(args: {
     ? safeHook("json-error-recovery", () => createJsonErrorRecoveryHook(ctx))
     : null
 
+  const definitionGates = isHookEnabled("definition-gates")
+    ? safeHook("definition-gates", () => createDefinitionGatesHook(ctx))
+    : null
+
   return {
     commentChecker,
     toolOutputTruncator,
@@ -116,5 +122,6 @@ export function createToolGuardHooks(args: {
     writeExistingFileGuard,
     hashlineReadEnhancer,
     jsonErrorRecovery,
+    definitionGates,
   }
 }

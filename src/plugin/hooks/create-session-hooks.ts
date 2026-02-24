@@ -25,6 +25,7 @@ import {
   createQuestionLabelTruncatorHook,
   createPreemptiveCompactionHook,
   createRuntimeFallbackHook,
+  createLoopDetectorHook,
 } from "../../hooks"
 import { createAnthropicEffortHook } from "../../hooks/anthropic-effort"
 import {
@@ -60,6 +61,7 @@ export type SessionHooks = {
   taskResumeInfo: ReturnType<typeof createTaskResumeInfoHook> | null
   anthropicEffort: ReturnType<typeof createAnthropicEffortHook> | null
   runtimeFallback: ReturnType<typeof createRuntimeFallbackHook> | null
+  loopDetector: ReturnType<typeof createLoopDetectorHook> | null
 }
 
 export function createSessionHooks(args: {
@@ -258,6 +260,10 @@ export function createSessionHooks(args: {
           pluginConfig,
         }))
     : null
+
+  const loopDetector = isHookEnabled("loop-detector")
+    ? safeHook("loop-detector", () => createLoopDetectorHook(ctx))
+    : null
   return {
     contextWindowMonitor,
     preemptiveCompaction,
@@ -282,5 +288,6 @@ export function createSessionHooks(args: {
     taskResumeInfo,
     anthropicEffort,
     runtimeFallback,
+    loopDetector,
   }
 }

@@ -48,6 +48,8 @@ export const HookNameSchema = z.enum([
   "runtime-fallback",
   "write-existing-file-guard",
   "anthropic-effort",
+  "loop-detector",
+  "definition-gates",
   "hashline-read-enhancer",
 ])
 
