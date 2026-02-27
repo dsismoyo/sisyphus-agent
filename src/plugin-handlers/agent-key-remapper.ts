@@ -9,6 +9,7 @@ export function remapAgentKeysToDisplayNames(
     const displayName = getAgentDisplayName(key)
     if (displayName !== key) {
       result[displayName] = value
+      result[key] = value
     } else {
       result[key] = value
     }
