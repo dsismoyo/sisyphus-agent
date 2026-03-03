@@ -7,6 +7,7 @@ import * as sender from "./session-notification-sender"
 
 describe("session-notification", () => {
   let notificationCalls: string[]
+  let soundCalls: string[]
 
   function createMockPluginInput() {
     return {
@@ -33,6 +34,7 @@ describe("session-notification", () => {
   beforeEach(() => {
     _resetForTesting()
     notificationCalls = []
+    soundCalls = []
     
     spyOn(utils, "getOsascriptPath").mockResolvedValue("/usr/bin/osascript")
     spyOn(utils, "getNotifySendPath").mockResolvedValue("/usr/bin/notify-send")
@@ -44,6 +46,9 @@ describe("session-notification", () => {
     spyOn(sender, "detectPlatform").mockReturnValue("darwin")
     spyOn(sender, "sendSessionNotification").mockImplementation(async (_ctx, _platform, _title, message) => {
       notificationCalls.push(message)
+    })
+    spyOn(sender, "playSessionNotificationSound").mockImplementation(async (_ctx, _platform, soundPath) => {
+      soundCalls.push(soundPath)
     })
   })
 
@@ -364,6 +369,72 @@ describe("session-notification", () => {
 
     // then - only one notification should be sent
     expect(notificationCalls).toHaveLength(1)
+  })
+
+  test("should skip idle sound after background completion marker", async () => {
+    const mainSessionID = "main-background"
+    setMainSession(mainSessionID)
+
+    const hook = createSessionNotification(createMockPluginInput(), {
+      idleConfirmationDelay: 0,
+      skipIfIncompleteTodos: false,
+      playSound: true,
+      soundPath: "/tmp/test.wav",
+      enforceMainSessionFilter: false,
+    })
+
+    await hook({
+      event: {
+        type: "message.part.updated",
+        properties: {
+          part: {
+            sessionID: mainSessionID,
+            type: "text",
+            text: "[BACKGROUND TASK] done",
+          },
+        },
+      },
+    })
+
+    await hook({
+      event: {
+        type: "session.idle",
+        properties: { sessionID: mainSessionID },
+      },
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(notificationCalls.length).toBeGreaterThanOrEqual(1)
+    expect(soundCalls).toHaveLength(0)
+  })
+
+  test("should not play question sound when playSoundOnQuestion is disabled", async () => {
+    const mainSessionID = "main-question"
+    setMainSession(mainSessionID)
+
+    const hook = createSessionNotification(createMockPluginInput(), {
+      playSound: true,
+      soundPath: "/tmp/test.wav",
+      playSoundOnQuestion: false,
+      enforceMainSessionFilter: false,
+    })
+
+    await hook({
+      event: {
+        type: "tool.execute.before",
+        properties: {
+          sessionID: mainSessionID,
+          tool: "question",
+          args: {
+            questions: [{ question: "Continue?" }],
+          },
+        },
+      },
+    })
+
+    expect(notificationCalls).toContain("Agent is asking a question")
+    expect(soundCalls).toHaveLength(0)
   })
 
   function createSenderMockCtx() {

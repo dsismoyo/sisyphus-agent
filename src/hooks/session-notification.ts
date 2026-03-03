@@ -1,11 +1,7 @@
 import type { PluginInput } from "@opencode-ai/plugin"
 import { subagentSessions, getMainSessionID } from "../features/claude-code-session-state"
-import {
-  startBackgroundCheck,
-} from "./session-notification-utils"
-import {
-  type Platform,
-} from "./session-notification-sender"
+import { startBackgroundCheck } from "./session-notification-utils"
+import type { Platform } from "./session-notification-sender"
 import * as sessionNotificationSender from "./session-notification-sender"
 import { hasIncompleteTodos } from "./session-todo-status"
 import { createIdleNotificationScheduler } from "./session-notification-scheduler"
@@ -23,11 +19,14 @@ interface SessionNotificationConfig {
   skipIfIncompleteTodos?: boolean
   /** Maximum number of sessions to track before cleanup (default: 100) */
   maxTrackedSessions?: number
+  playSoundOnQuestion?: boolean
+  skipSoundOnBackgroundCompletion?: boolean
   enforceMainSessionFilter?: boolean
 }
+
 export function createSessionNotification(
   ctx: PluginInput,
-  config: SessionNotificationConfig = {}
+  config: SessionNotificationConfig = {},
 ) {
   const currentPlatform: Platform = sessionNotificationSender.detectPlatform()
   const defaultSoundPath = sessionNotificationSender.getDefaultSoundPath(currentPlatform)
@@ -44,9 +43,13 @@ export function createSessionNotification(
     idleConfirmationDelay: 1500,
     skipIfIncompleteTodos: true,
     maxTrackedSessions: 100,
+    playSoundOnQuestion: true,
+    skipSoundOnBackgroundCompletion: true,
     enforceMainSessionFilter: true,
     ...config,
   }
+
+  const backgroundCompletionTriggeredIdle = new Set<string>()
 
   const scheduler = createIdleNotificationScheduler({
     ctx,
@@ -55,6 +58,12 @@ export function createSessionNotification(
     hasIncompleteTodos,
     send: sessionNotificationSender.sendSessionNotification,
     playSound: sessionNotificationSender.playSessionNotificationSound,
+    shouldPlaySound: (sessionID) => {
+      const shouldSkip = mergedConfig.skipSoundOnBackgroundCompletion
+        && backgroundCompletionTriggeredIdle.has(sessionID)
+      backgroundCompletionTriggeredIdle.delete(sessionID)
+      return !shouldSkip
+    },
   })
 
   const QUESTION_TOOLS = new Set(["question", "ask_user_question", "askuserquestion"])
@@ -109,6 +118,11 @@ export function createSessionNotification(
     return typeof questionText === "string" ? questionText : ""
   }
 
+  const markSessionActivity = (sessionID: string): void => {
+    backgroundCompletionTriggeredIdle.delete(sessionID)
+    scheduler.markSessionActivity(sessionID)
+  }
+
   return async ({ event }: { event: { type: string; properties?: unknown } }) => {
     if (currentPlatform === "unsupported") return
 
@@ -118,7 +132,7 @@ export function createSessionNotification(
       const info = props?.info as Record<string, unknown> | undefined
       const sessionID = info?.id as string | undefined
       if (sessionID) {
-        scheduler.markSessionActivity(sessionID)
+        markSessionActivity(sessionID)
       }
       return
     }
@@ -137,7 +151,21 @@ export function createSessionNotification(
       const info = props?.info as Record<string, unknown> | undefined
       const sessionID = getSessionID({ ...props, info })
       if (sessionID) {
-        scheduler.markSessionActivity(sessionID)
+        markSessionActivity(sessionID)
+      }
+      return
+    }
+
+    if (event.type === "message.part.updated") {
+      const part = props?.part as Record<string, unknown> | undefined
+      const sessionID = part?.sessionID as string | undefined
+      const partType = part?.type as string | undefined
+      const text = part?.text as string | undefined
+
+      if (sessionID && partType === "text" && text) {
+        if (text.includes("[BACKGROUND TASK") || text.includes("[ALL BACKGROUND TASKS COMPLETE]")) {
+          backgroundCompletionTriggeredIdle.add(sessionID)
+        }
       }
       return
     }
@@ -147,7 +175,7 @@ export function createSessionNotification(
       if (!sessionID) return
       if (!shouldNotifyForSession(sessionID)) return
 
-      scheduler.markSessionActivity(sessionID)
+      markSessionActivity(sessionID)
       await sessionNotificationSender.sendSessionNotification(
         ctx,
         currentPlatform,
@@ -163,7 +191,7 @@ export function createSessionNotification(
     if (event.type === "tool.execute.before" || event.type === "tool.execute.after") {
       const sessionID = getSessionID(props)
       if (sessionID) {
-        scheduler.markSessionActivity(sessionID)
+        markSessionActivity(sessionID)
 
         if (event.type === "tool.execute.before") {
           const toolName = getEventToolName(props)?.toLowerCase()
@@ -176,7 +204,7 @@ export function createSessionNotification(
               : mergedConfig.questionMessage
 
             await sessionNotificationSender.sendSessionNotification(ctx, currentPlatform, mergedConfig.title, message)
-            if (mergedConfig.playSound && mergedConfig.soundPath) {
+            if (mergedConfig.playSoundOnQuestion && mergedConfig.playSound && mergedConfig.soundPath) {
               await sessionNotificationSender.playSessionNotificationSound(ctx, currentPlatform, mergedConfig.soundPath)
             }
           }
@@ -188,6 +216,7 @@ export function createSessionNotification(
     if (event.type === "session.deleted") {
       const sessionInfo = props?.info as { id?: string } | undefined
       if (sessionInfo?.id) {
+        backgroundCompletionTriggeredIdle.delete(sessionInfo.id)
         scheduler.deleteSession(sessionInfo.id)
       }
     }
