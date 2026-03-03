@@ -64,6 +64,7 @@ These agents have Claude-optimized prompts — long, detailed, mechanics-driven.
 |-------|------|----------------|-------|
 | **Sisyphus** | Main orchestrator | Claude Opus → Kimi K2.5 → GLM 5 | **No GPT prompt.** Claude-family only. |
 | **Metis** | Plan gap analyzer | Claude Opus → Kimi K2.5 → GPT-5.2 → Gemini 3 Pro | Claude preferred, GPT acceptable fallback. |
+| **Scribe** | Document writer | Kimi K2.5 → GLM 5 → Claude Sonnet → GPT-5.2 | Non-coding prose documents. Claude-family preferred for natural language quality. |
 
 ### Dual-Prompt Agents → Claude preferred, GPT supported
 

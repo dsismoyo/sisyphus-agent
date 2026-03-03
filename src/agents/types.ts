@@ -98,6 +98,7 @@ export type BuiltinAgentName =
   | "metis"
   | "momus"
   | "atlas"
+  | "scribe"
 
 export type OverridableAgentName =
   | "build"
