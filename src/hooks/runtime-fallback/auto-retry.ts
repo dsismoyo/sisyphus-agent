@@ -6,6 +6,7 @@ import { getSessionAgent } from "../../features/claude-code-session-state"
 import { getFallbackModelsForSession } from "./fallback-models"
 import { prepareFallback } from "./fallback-state"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
+import { getAgentDisplayName } from "../../shared/agent-display-names"
 
 const SESSION_TTL_MS = 30 * 60 * 1000
 
@@ -102,6 +103,12 @@ export function createAutoRetryHelpers(deps: HookDeps) {
       modelID: modelParts.slice(1).join("/"),
     }
 
+    // Abort any in-flight request before sending the fallback prompt.
+    // The SDK cannot process two concurrent prompts on a single session —
+    // without this abort, the new promptAsync is silently dropped while the
+    // previous model's request still occupies the session.
+    await abortSessionRequest(sessionID, `pre-fallback.${source}`)
+
     sessionRetryInFlight.add(sessionID)
     let retryDispatched = false
     try {
@@ -135,10 +142,15 @@ export function createAutoRetryHelpers(deps: HookDeps) {
           sessionAwaitingFallbackResult.add(sessionID)
           scheduleSessionFallbackTimeout(sessionID, retryAgent)
 
+          const agentDisplayName = retryAgent ? getAgentDisplayName(retryAgent) : undefined
+          log(`[${HOOK_NAME}] Sending fallback prompt (${source})`, {
+            sessionID, agent: agentDisplayName, model: fallbackModelObj,
+            partsCount: retryParts.length, firstPart: retryParts[0]?.text?.slice(0, 80),
+          })
           await ctx.client.session.promptAsync({
             path: { id: sessionID },
             body: {
-              ...(retryAgent ? { agent: retryAgent } : {}),
+              ...(agentDisplayName ? { agent: agentDisplayName } : {}),
               model: fallbackModelObj,
               parts: retryParts,
             },
@@ -151,6 +163,8 @@ export function createAutoRetryHelpers(deps: HookDeps) {
       }
     } catch (retryError) {
       log(`[${HOOK_NAME}] Auto-retry failed (${source})`, { sessionID, error: String(retryError) })
+      sessionAwaitingFallbackResult.delete(sessionID)
+      clearSessionFallbackTimeout(sessionID)
     } finally {
       sessionRetryInFlight.delete(sessionID)
       if (!retryDispatched) {
@@ -188,7 +202,23 @@ export function createAutoRetryHelpers(deps: HookDeps) {
         }
       }
     } catch {
-      return undefined
+      // messages query failed, continue to session.get fallback
+    }
+
+    // Fallback: query SDK session.get for agent field
+    // Handles case where model fails before chat.message fires (e.g., model not found)
+    try {
+      const sessionInfo = await ctx.client.session.get({ path: { id: sessionID } })
+      const sessionData = (sessionInfo?.data ?? sessionInfo) as Record<string, unknown>
+      const sdkAgent = typeof sessionData?.agent === "string" ? sessionData.agent : undefined
+      const normalized = normalizeAgentName(sdkAgent)
+      if (normalized) {
+        log(`[${HOOK_NAME}] Resolved agent from session.get`, { sessionID, agent: normalized })
+        return normalized
+      }
+
+    } catch {
+      // session.get failed, no agent available
     }
 
     return undefined

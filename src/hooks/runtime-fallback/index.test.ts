@@ -28,6 +28,7 @@ describe("runtime-fallback", () => {
       messages?: (args: unknown) => Promise<unknown>
       promptAsync?: (args: unknown) => Promise<unknown>
       abort?: (args: unknown) => Promise<unknown>
+      get?: (args: { path: { id: string } }) => Promise<{ data?: Record<string, unknown> }>
     }
   }) {
     return {
@@ -45,6 +46,7 @@ describe("runtime-fallback", () => {
           messages: overrides?.session?.messages ?? (async () => ({ data: [] })),
           promptAsync: overrides?.session?.promptAsync ?? (async () => ({})),
           abort: overrides?.session?.abort ?? (async () => ({})),
+          get: overrides?.session?.get ?? (async () => ({ data: {} })),
         },
       },
       directory: "/test/dir",
@@ -62,8 +64,11 @@ describe("runtime-fallback", () => {
     }
   }
 
-  function createMockPluginConfigWithCategoryFallback(fallbackModels: string[]): OhMyOpenCodeConfig {
+  function createMockPluginConfigWithCategoryFallback(fallbackModels: string[], initialModel = "google/gemini-2.5-pro"): OhMyOpenCodeConfig {
     return {
+      agents: {
+        sisyphus: { model: initialModel },
+      },
       categories: {
         test: {
           fallback_models: fallbackModels,
@@ -472,21 +477,20 @@ describe("runtime-fallback", () => {
   })
 
   describe("session lifecycle", () => {
-    test("should create state on session.created", async () => {
+    test("should log on-demand state creation on session.created", async () => {
       const hook = createRuntimeFallbackHook(createMockPluginInput(), { config: createMockConfig() })
       const sessionID = "test-session-create"
-      const model = "anthropic/claude-opus-4-5"
 
       await hook.event({
         event: {
           type: "session.created",
-          properties: { info: { id: sessionID, model } },
+          properties: { info: { id: sessionID } },
         },
       })
 
-      const createLog = logCalls.find((c) => c.msg.includes("Session created with model"))
+      const createLog = logCalls.find((c) => c.msg.includes("state will be created on-demand"))
       expect(createLog).toBeDefined()
-      expect(createLog?.data).toMatchObject({ sessionID, model })
+      expect(createLog?.data).toMatchObject({ sessionID })
     })
 
     test("should cleanup state on session.deleted", async () => {
@@ -1902,10 +1906,11 @@ describe("runtime-fallback", () => {
   })
 
   describe("fallback models configuration", () => {
-    function createMockPluginConfigWithAgentFallback(agentName: string, fallbackModels: string[]): OhMyOpenCodeConfig {
+    function createMockPluginConfigWithAgentFallback(agentName: string, fallbackModels: string[], initialModel = "anthropic/claude-opus-4-5"): OhMyOpenCodeConfig {
       return {
         agents: {
           [agentName]: {
+            model: initialModel,
             fallback_models: fallbackModels,
           },
         },
@@ -2009,7 +2014,7 @@ describe("runtime-fallback", () => {
 
       expect(promptCalls.length).toBe(1)
       const callBody = promptCalls[0]?.body as Record<string, unknown>
-      expect(callBody?.agent).toBe("prometheus")
+      expect(callBody?.agent).toBe("Prometheus (Plan Builder)")
       expect(callBody?.model).toEqual({ providerID: "github-copilot", modelID: "claude-opus-4.6" })
     })
   })
@@ -2021,7 +2026,7 @@ describe("runtime-fallback", () => {
         pluginConfig: createMockPluginConfigWithCategoryFallback([
           "openai/gpt-5.2",
           "anthropic/claude-opus-4-5",
-        ]),
+        ], "anthropic/claude-opus-4-5"),
       })
       const sessionID = "test-session-cooldown"
       SessionCategoryRegistry.register(sessionID, "test")
@@ -2029,7 +2034,7 @@ describe("runtime-fallback", () => {
       await hook.event({
         event: {
           type: "session.created",
-          properties: { info: { id: sessionID, model: "anthropic/claude-opus-4-5" } },
+          properties: { info: { id: sessionID } },
         },
       })
 
@@ -2083,6 +2088,725 @@ describe("runtime-fallback", () => {
       expect(maxLog).toBeDefined()
     })
   })
+  describe("manual model change cleanup", () => {
+    test("should clear fallback timeout and abort in-flight request on manual model change", async () => {
+      const abortCalls: Array<{ path?: { id?: string } }> = []
+      const retriedModels: string[] = []
+      const pending = new Promise<never>(() => {})
+
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [{ info: { role: "user" }, parts: [{ type: "text", text: "hello" }] }],
+            }),
+            promptAsync: async (args: unknown) => {
+              const model = (args as { body?: { model?: { providerID?: string; modelID?: string } } })?.body?.model
+              if (model?.providerID && model?.modelID) {
+                retriedModels.push(`${model.providerID}/${model.modelID}`)
+              }
+              if (retriedModels.length === 1) {
+                await pending
+              }
+              return {}
+            },
+            abort: async (args: unknown) => {
+              abortCalls.push(args as { path?: { id?: string } })
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false, timeout_seconds: 30 }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "github-copilot/claude-opus-4.6",
+            "anthropic/claude-opus-4-6",
+          ]),
+          session_timeout_ms: 500,
+        }
+      )
+
+      const sessionID = "test-manual-switch-cleanup"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      const sessionErrorPromise = hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            error: {
+              name: "ProviderAuthError",
+              data: {
+                providerID: "google",
+                message: "Google Generative AI API key is missing. Pass it using the 'apiKey' parameter or the GOOGLE_GENERATIVE_AI_API_KEY environment variable.",
+              },
+            },
+          },
+        },
+      })
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      const output: { message: { model?: { providerID: string; modelID: string } }; parts: Array<{ type: string; text?: string }> } = {
+        message: {},
+        parts: [],
+      }
+
+      await hook["chat.message"]?.(
+        {
+          sessionID,
+          model: { providerID: "openai", modelID: "gpt-5.2" },
+        },
+        output
+      )
+
+      const manualChangeLog = logCalls.find((c) => c.msg.includes("Detected manual model change"))
+      expect(manualChangeLog).toBeDefined()
+
+      const abortLog = logCalls.find((c) => c.msg.includes("Aborted in-flight session request (manual-model-change)"))
+      expect(abortLog).toBeDefined()
+
+      await new Promise((resolve) => setTimeout(resolve, 600))
+
+      const timeoutAbort = abortCalls.filter((c) => c.path?.id === sessionID)
+      const timeoutLog = logCalls.find((c) => c.msg.includes("Session fallback timeout reached"))
+      expect(timeoutLog).toBeUndefined()
+
+      void sessionErrorPromise
+    })
+
+    test("should not kill new prompt after manual model switch", async () => {
+      const abortCalls: Array<{ path?: { id?: string } }> = []
+      const retriedModels: string[] = []
+
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [{ info: { role: "user" }, parts: [{ type: "text", text: "hello" }] }],
+            }),
+            promptAsync: async (args: unknown) => {
+              const model = (args as { body?: { model?: { providerID?: string; modelID?: string } } })?.body?.model
+              if (model?.providerID && model?.modelID) {
+                retriedModels.push(`${model.providerID}/${model.modelID}`)
+              }
+              return {}
+            },
+            abort: async (args: unknown) => {
+              abortCalls.push(args as { path?: { id?: string } })
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false, timeout_seconds: 30 }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "github-copilot/claude-opus-4.6",
+          ]),
+          session_timeout_ms: 20,
+        }
+      )
+
+      const sessionID = "test-no-kill-after-manual-switch"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            error: {
+              name: "ProviderAuthError",
+              data: {
+                providerID: "google",
+                message: "Google Generative AI API key is missing. Pass it using the 'apiKey' parameter or the GOOGLE_GENERATIVE_AI_API_KEY environment variable.",
+              },
+            },
+          },
+        },
+      })
+
+      const output: { message: { model?: { providerID: string; modelID: string } }; parts: Array<{ type: string; text?: string }> } = {
+        message: {},
+        parts: [],
+      }
+
+      await hook["chat.message"]?.(
+        {
+          sessionID,
+          model: { providerID: "openai", modelID: "gpt-5.2" },
+        },
+        output
+      )
+
+      const abortCountBeforeTimeout = abortCalls.length
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      const postSwitchAborts = abortCalls.slice(abortCountBeforeTimeout)
+      const timeoutAborts = postSwitchAborts.filter((c) => c.path?.id === sessionID)
+      expect(timeoutAborts).toHaveLength(0)
+    })
+  })
+
+  describe("auto-retry failure cleanup", () => {
+    test("should clear awaiting state when promptAsync throws", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [{ info: { role: "user" }, parts: [{ type: "text", text: "hello" }] }],
+            }),
+            promptAsync: async () => {
+              throw new Error("Network failure")
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false, timeout_seconds: 30 }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "github-copilot/claude-opus-4.6",
+            "openai/gpt-5.2",
+          ]),
+          session_timeout_ms: 20,
+        }
+      )
+
+      const sessionID = "test-retry-failure-cleanup"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            error: {
+              name: "ProviderAuthError",
+              data: {
+                providerID: "google",
+                message: "Google Generative AI API key is missing. Pass it using the 'apiKey' parameter or the GOOGLE_GENERATIVE_AI_API_KEY environment variable.",
+              },
+            },
+          },
+        },
+      })
+
+      const retryFailedLog = logCalls.find((c) => c.msg.includes("Auto-retry failed"))
+      expect(retryFailedLog).toBeDefined()
+
+      await hook.event({
+        event: {
+          type: "session.idle",
+          properties: { sessionID },
+        },
+      })
+
+      const stuckLog = logCalls.find((c) => c.msg.includes("session.idle while awaiting fallback result"))
+      expect(stuckLog).toBeUndefined()
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      const timeoutLog = logCalls.find((c) => c.msg.includes("Session fallback timeout reached"))
+      expect(timeoutLog).toBeUndefined()
+    })
+  })
+
+  describe("session.status retry handling", () => {
+    test("should log provider retry events", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput(),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "anthropic/claude-opus-4-6",
+          ]),
+        }
+      )
+
+      const sessionID = "test-retry-status"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.status",
+          properties: {
+            sessionID,
+            status: { type: "retry", attempt: 1, message: "Rate limited, retrying", next: 5000 },
+          },
+        },
+      })
+
+      const retryLog = logCalls.find((c) => c.msg.includes("Provider retry detected"))
+      expect(retryLog).toBeDefined()
+      expect((retryLog?.data as Record<string, unknown>)?.attempt).toBe(1)
+    })
+
+    test("should show toast on retry when notify_on_fallback is enabled", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput(),
+        {
+          config: createMockConfig({ notify_on_fallback: true }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "anthropic/claude-opus-4-6",
+          ]),
+        }
+      )
+
+      const sessionID = "test-retry-toast"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.status",
+          properties: {
+            sessionID,
+            status: { type: "retry", attempt: 2, message: "Server overloaded", next: 3000 },
+          },
+        },
+      })
+
+      const retryToast = toastCalls.find((t) => t.title === "Retry Detected — Switching Model")
+      expect(retryToast).toBeDefined()
+      expect(retryToast?.message).toContain("Server overloaded")
+      expect(retryToast?.variant).toBe("warning")
+    })
+
+    test("should ignore non-retry session.status events", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput(),
+        { config: createMockConfig() }
+      )
+
+      await hook.event({
+        event: {
+          type: "session.status",
+          properties: {
+            sessionID: "test-busy",
+            status: { type: "busy" },
+          },
+        },
+      })
+
+      const retryLog = logCalls.find((c) => c.msg.includes("Provider retry detected"))
+      expect(retryLog).toBeUndefined()
+    })
+  })
+
+  describe("on-demand state creation in session.created", () => {
+    test("should always log on-demand state creation on session.created", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput(),
+        {
+          config: createMockConfig(),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "anthropic/claude-opus-4-6",
+          ]),
+        }
+      )
+
+      const sessionID = "test-created-on-demand"
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID } },
+        },
+      })
+
+      const onDemandLog = logCalls.find((c) => c.msg.includes("state will be created on-demand"))
+      expect(onDemandLog).toBeDefined()
+    })
+  })
+
+  describe("enhanced toast notifications", () => {
+    test("should show attempt count in fallback toast", async () => {
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput(),
+        {
+          config: createMockConfig({ notify_on_fallback: true }),
+          pluginConfig: createMockPluginConfigWithCategoryFallback([
+            "anthropic/claude-opus-4-6",
+            "openai/gpt-5.2",
+          ]),
+        }
+      )
+
+      const sessionID = "test-attempt-toast"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "google/gemini-2.5-pro" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: { sessionID, error: { statusCode: 429 } },
+        },
+      })
+
+      const fallbackToast = toastCalls.find((t) => t.title === "Model Fallback")
+      expect(fallbackToast).toBeDefined()
+      expect(fallbackToast?.message).toContain("attempt 1 of 2")
+    })
+  })
+
+  describe("agent resolution priority (bug #2 fix)", () => {
+    function createMockPluginConfigWithAgentFallback2(agentName: string, fallbackModels: string[], initialModel = "anthropic/claude-opus-4-6"): OhMyOpenCodeConfig {
+      return {
+        agents: {
+          [agentName]: {
+            model: initialModel,
+            fallback_models: fallbackModels,
+          },
+        },
+      }
+    }
+
+    test("should prefer session agent over stale SDK event agent (/start-work scenario)", async () => {
+      // given - atlas has its own fallback models, prometheus has different ones
+      const { updateSessionAgent, clearSessionAgent } = await import("../../features/claude-code-session-state")
+      const promptCalls: Array<Record<string, unknown>> = []
+      const sessionID = "test-start-work-agent-resolution"
+
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [
+                {
+                  info: { role: "user" },
+                  parts: [{ type: "text", text: "start work" }],
+                },
+              ],
+            }),
+            promptAsync: async (args: unknown) => {
+              promptCalls.push(args as Record<string, unknown>)
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: {
+            agents: {
+              atlas: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["openai/gpt-5.2"],
+              },
+              prometheus: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["google/gemini-3-pro"],
+              },
+            },
+          },
+        },
+      )
+
+      // when - /start-work sets session agent to atlas, but SDK event still says prometheus
+      updateSessionAgent(sessionID, "atlas")
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            model: "anthropic/claude-opus-4-6",
+            error: { statusCode: 429, message: "Rate limit exceeded" },
+            agent: "prometheus", // stale SDK event agent
+          },
+        },
+      })
+
+      // then - should use atlas's fallback (openai/gpt-5.2), not prometheus's (google/gemini-3-pro)
+      expect(promptCalls.length).toBe(1)
+      const callBody = promptCalls[0]?.body as Record<string, unknown>
+      expect(callBody?.model).toEqual({ providerID: "openai", modelID: "gpt-5.2" })
+
+      const fallbackLog = logCalls.find((c) => c.msg.includes("Preparing fallback"))
+      expect(fallbackLog).toBeDefined()
+      expect(fallbackLog?.data).toMatchObject({ to: "openai/gpt-5.2" })
+
+      // cleanup
+      clearSessionAgent(sessionID)
+    })
+
+    test("should fall back to event agent when no session agent is set", async () => {
+      // given - no session agent set, event agent is the only signal
+      const promptCalls: Array<Record<string, unknown>> = []
+      const sessionID = "test-event-agent-fallback"
+
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [
+                {
+                  info: { role: "user" },
+                  parts: [{ type: "text", text: "hello" }],
+                },
+              ],
+            }),
+            promptAsync: async (args: unknown) => {
+              promptCalls.push(args as Record<string, unknown>)
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: {
+            agents: {
+              oracle: {
+                model: "openai/gpt-5.2",
+                fallback_models: ["anthropic/claude-opus-4-6"],
+              },
+            },
+          },
+        },
+      )
+
+      // when - event agent is oracle and no session agent override exists
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            model: "openai/gpt-5.2",
+            error: { statusCode: 503, message: "Service unavailable" },
+            agent: "oracle",
+          },
+        },
+      })
+
+      // then - should use oracle's fallback since event agent is the only signal
+      expect(promptCalls.length).toBe(1)
+      const callBody = promptCalls[0]?.body as Record<string, unknown>
+      expect(callBody?.model).toEqual({ providerID: "anthropic", modelID: "claude-opus-4-6" })
+    })
+  })
+
+  describe("abort before promptAsync (Bug #1)", () => {
+    test("should call abort before promptAsync on session.error fallback", async () => {
+      // given - track call order to verify abort fires before promptAsync
+      const callOrder: string[] = []
+      const sessionID = "test-abort-before-prompt"
+
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [
+                {
+                  info: { role: "user" },
+                  parts: [{ type: "text", text: "hello" }],
+                },
+              ],
+            }),
+            abort: async () => {
+              callOrder.push("abort")
+              return {}
+            },
+            promptAsync: async (args: unknown) => {
+              callOrder.push("promptAsync")
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: {
+            agents: {
+              sisyphus: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["openai/gpt-5.2"],
+              },
+            },
+          },
+        },
+      )
+
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "anthropic/claude-opus-4-6" } },
+        },
+      })
+
+      // when - retryable error triggers fallback
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: {
+            sessionID,
+            model: "anthropic/claude-opus-4-6",
+            error: { statusCode: 429, message: "Rate limit exceeded" },
+          },
+        },
+      })
+
+      // then - abort must fire before promptAsync
+      expect(callOrder).toContain("abort")
+      expect(callOrder).toContain("promptAsync")
+      const abortIndex = callOrder.indexOf("abort")
+      const promptIndex = callOrder.indexOf("promptAsync")
+      expect(abortIndex).toBeLessThan(promptIndex)
+    })
+  })
+
+  describe("agent resolution fallback when chat.message never fires", () => {
+    test("should resolve agent from session.get when messages have no agent info", async () => {
+      const promptCalls: Array<Record<string, unknown>> = []
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [{ info: { role: "user" }, parts: [{ type: "text", text: "test" }] }],
+            }),
+            get: async () => ({ data: { agent: "Atlas (Work Orchestrator)" } }),
+            promptAsync: async (args: unknown) => {
+              promptCalls.push(args as Record<string, unknown>)
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: {
+            agents: {
+              atlas: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["openai/gpt-5.2"],
+              },
+              sisyphus: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["google/gemini-3-pro"],
+              },
+            },
+          },
+        }
+      )
+      const sessionID = "test-session-get-resolution"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "anthropic/claude-opus-4-6" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: { sessionID, error: { statusCode: 429 } },
+        },
+      })
+
+      const resolveLog = logCalls.find((c) => c.msg.includes("Resolved agent from session.get"))
+      expect(resolveLog).toBeDefined()
+      expect(resolveLog?.data).toMatchObject({ sessionID, agent: "atlas" })
+
+      expect(promptCalls.length).toBeGreaterThanOrEqual(1)
+      const callBody = promptCalls[0]?.body as Record<string, unknown>
+      expect(callBody?.model).toEqual({ providerID: "openai", modelID: "gpt-5.2" })
+    })
+
+    test("should fall back to sisyphus when all agent resolution methods fail", async () => {
+      const promptCalls: Array<Record<string, unknown>> = []
+      const hook = createRuntimeFallbackHook(
+        createMockPluginInput({
+          session: {
+            messages: async () => ({
+              data: [{ info: { role: "user" }, parts: [{ type: "text", text: "test" }] }],
+            }),
+            get: async () => ({ data: {} }), // no agent, no modelID
+            promptAsync: async (args: unknown) => {
+              promptCalls.push(args as Record<string, unknown>)
+              return {}
+            },
+          },
+        }),
+        {
+          config: createMockConfig({ notify_on_fallback: false }),
+          pluginConfig: {
+            agents: {
+              sisyphus: {
+                model: "anthropic/claude-opus-4-6",
+                fallback_models: ["openai/gpt-5.2"],
+              },
+            },
+          },
+        }
+      )
+      const sessionID = "test-session-no-agent-info"
+      SessionCategoryRegistry.register(sessionID, "test")
+
+      await hook.event({
+        event: {
+          type: "session.created",
+          properties: { info: { id: sessionID, model: "anthropic/claude-opus-4-6" } },
+        },
+      })
+
+      await hook.event({
+        event: {
+          type: "session.error",
+          properties: { sessionID, error: { statusCode: 429 } },
+        },
+      })
+
+      const sisyphusLog = logCalls.find(
+        (c) =>
+          c.msg.includes("Using sisyphus fallback models (no agent detected)") ||
+          c.msg.includes("Using sisyphus model for state creation (no agent detected)")
+      )
+      expect(sisyphusLog).toBeDefined()
+
+      expect(promptCalls.length).toBeGreaterThanOrEqual(1)
+      const callBody = promptCalls[0]?.body as Record<string, unknown>
+      expect(callBody?.model).toEqual({ providerID: "openai", modelID: "gpt-5.2" })
+    })
+  })
 
   describe("race condition guards", () => {
     test("session.error is skipped while retry request is in flight", async () => {
@@ -2100,13 +2824,7 @@ describe("runtime-fallback", () => {
         }),
         {
           config: createMockConfig({ notify_on_fallback: false }),
-          pluginConfig: {
-            categories: {
-              test: {
-                fallback_models: ["provider-a/model-a", "provider-b/model-b"],
-              },
-            },
-          },
+          pluginConfig: createMockPluginConfigWithCategoryFallback(["provider-a/model-a", "provider-b/model-b"]),
         }
       )
       const sessionID = "test-race-retry-in-flight"
@@ -2152,13 +2870,7 @@ describe("runtime-fallback", () => {
       //#given
       const hook = createRuntimeFallbackHook(createMockPluginInput(), {
         config: createMockConfig({ notify_on_fallback: false }),
-        pluginConfig: {
-          categories: {
-            test: {
-              fallback_models: ["provider-a/model-a", "provider-b/model-b"],
-            },
-          },
-        },
+        pluginConfig: createMockPluginConfigWithCategoryFallback(["provider-a/model-a", "provider-b/model-b"]),
       })
       const sessionID = "test-race-chain-advance"
       SessionCategoryRegistry.register(sessionID, "test")
@@ -2209,13 +2921,7 @@ describe("runtime-fallback", () => {
         }),
         {
           config: createMockConfig({ notify_on_fallback: false }),
-          pluginConfig: {
-            categories: {
-              test: {
-                fallback_models: ["provider-a/model-a", "provider-b/model-b"],
-              },
-            },
-          },
+          pluginConfig: createMockPluginConfigWithCategoryFallback(["provider-a/model-a", "provider-b/model-b"]),
         }
       )
       const sessionID = "test-race-stop-awaiting"
@@ -2251,13 +2957,7 @@ describe("runtime-fallback", () => {
       //#given
       const hook = createRuntimeFallbackHook(createMockPluginInput(), {
         config: createMockConfig({ notify_on_fallback: false }),
-        pluginConfig: {
-          categories: {
-            test: {
-              fallback_models: ["provider-a/model-a", "provider-b/model-b"],
-            },
-          },
-        },
+        pluginConfig: createMockPluginConfigWithCategoryFallback(["provider-a/model-a", "provider-b/model-b"]),
       })
       const sessionID = "test-race-pending-persists"
       SessionCategoryRegistry.register(sessionID, "test")

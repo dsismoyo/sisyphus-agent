@@ -8,6 +8,17 @@ export type ModelResolutionInput = {
 	systemDefault?: string
 }
 
+/**
+ * Normalizes fallback_models to an array.
+ * Handles single string or array input, returns undefined for falsy values.
+ */
+export function normalizeFallbackModels(
+	fallbackModels: string | string[] | undefined | null
+): string[] | undefined {
+	if (!fallbackModels) return undefined
+	return Array.isArray(fallbackModels) ? fallbackModels : [fallbackModels]
+}
+
 export type ModelSource =
 	| "override"
 	| "category-default"
@@ -58,14 +69,4 @@ export function resolveModelWithFallback(
 		source: resolved.provenance,
 		variant: resolved.variant,
 	}
-}
-
-/**
- * Normalizes fallback_models config (which can be string or string[]) to string[]
- * Centralized helper to avoid duplicated normalization logic
- */
-export function normalizeFallbackModels(models: string | string[] | undefined): string[] | undefined {
-	if (!models) return undefined
-	if (typeof models === "string") return [models]
-	return models
 }

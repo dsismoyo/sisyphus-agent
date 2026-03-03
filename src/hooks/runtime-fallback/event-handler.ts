@@ -11,15 +11,13 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
   const { config, pluginConfig, sessionStates, sessionLastAccess, sessionRetryInFlight, sessionAwaitingFallbackResult, sessionFallbackTimeouts } = deps
 
   const handleSessionCreated = (props: Record<string, unknown> | undefined) => {
-    const sessionInfo = props?.info as { id?: string; model?: string } | undefined
+    const sessionInfo = props?.info as { id?: string } | undefined
     const sessionID = sessionInfo?.id
-    const model = sessionInfo?.model
+    if (!sessionID) return
 
-    if (sessionID && model) {
-      log(`[${HOOK_NAME}] Session created with model`, { sessionID, model })
-      sessionStates.set(sessionID, createFallbackState(model))
-      sessionLastAccess.set(sessionID, Date.now())
-    }
+    // SDK Session type has no model/agent fields — state is created on-demand
+    // by handleSessionError or handleSessionStatus when the actual model is known
+    log(`[${HOOK_NAME}] Session created, state will be created on-demand`, { sessionID })
   }
 
   const handleSessionDeleted = (props: Record<string, unknown> | undefined) => {
@@ -57,7 +55,6 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
 
     log(`[${HOOK_NAME}] Cleared fallback retry state on session.stop`, { sessionID })
   }
-
   const handleSessionIdle = (props: Record<string, unknown> | undefined) => {
     const sessionID = props?.sessionID as string | undefined
     if (!sessionID) return
@@ -81,6 +78,72 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     }
   }
 
+  const handleSessionStatus = async (props: Record<string, unknown> | undefined) => {
+    const sessionID = props?.sessionID as string | undefined
+    const status = props?.status as { type?: string; attempt?: number; message?: string; next?: number } | undefined
+    if (!sessionID || !status || status.type !== "retry") return
+
+    const resolvedAgent = await helpers.resolveAgentForSessionFromContext(sessionID, undefined)
+    const fallbackModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
+
+    log(`[${HOOK_NAME}] Provider retry detected`, {
+      sessionID, attempt: status.attempt, message: status.message,
+      nextRetryMs: status.next, resolvedAgent, totalFallbackModels: fallbackModels.length,
+    })
+
+    if (fallbackModels.length === 0) {
+      if (config.notify_on_fallback) {
+        await deps.ctx.client.tui.showToast({ body: {
+          title: "Provider Retrying", variant: "info", duration: 3000,
+          message: `${status.message || "retrying..."} (no fallback models configured)`,
+        } }).catch(() => {})
+      }
+      return
+    }
+
+    let state = sessionStates.get(sessionID)
+    if (!state) {
+      const agentConfig = resolvedAgent
+        ? pluginConfig?.agents?.[resolvedAgent as keyof typeof pluginConfig.agents] : undefined
+      const initialModel = (agentConfig?.model as string | undefined)
+        ?? (pluginConfig?.agents?.sisyphus?.model as string | undefined)
+      if (!initialModel) {
+        log(`[${HOOK_NAME}] No model info for session.status fallback`, { sessionID })
+        return
+      }
+      log(`[${HOOK_NAME}] Creating on-demand state for session.status`, { sessionID, model: initialModel, agent: resolvedAgent })
+      state = createFallbackState(initialModel)
+      sessionStates.set(sessionID, state)
+      sessionLastAccess.set(sessionID, Date.now())
+    } else {
+      sessionLastAccess.set(sessionID, Date.now())
+    }
+
+    sessionAwaitingFallbackResult.delete(sessionID)
+    helpers.clearSessionFallbackTimeout(sessionID)
+
+    const result = prepareFallback(sessionID, state, fallbackModels, config)
+
+    if (result.success && config.notify_on_fallback) {
+      const modelName = result.newModel?.split("/").pop() || result.newModel
+      await deps.ctx.client.tui.showToast({ body: {
+        title: "Retry Detected — Switching Model", variant: "warning", duration: 5000,
+        message: `${status.message || "Provider retrying"} → ${modelName} (attempt ${state.attemptCount} of ${fallbackModels.length})`,
+      } }).catch(() => {})
+    }
+
+    if (result.success && result.newModel) {
+      await helpers.autoRetryWithFallback(sessionID, result.newModel, resolvedAgent, "session.status")
+    } else if (!result.success) {
+      log(`[${HOOK_NAME}] session.status fallback failed`, { sessionID, error: result.error })
+      if (result.maxAttemptsReached && config.notify_on_fallback) {
+        await deps.ctx.client.tui.showToast({ body: {
+          title: "All Fallbacks Exhausted", variant: "error", duration: 8000,
+          message: `All ${fallbackModels.length} fallback models exhausted after ${state.attemptCount} attempts`,
+        } }).catch(() => {})
+      }
+    }
+  }
   const handleSessionError = async (props: Record<string, unknown> | undefined) => {
     const sessionID = props?.sessionID as string | undefined
     const error = props?.error
@@ -150,8 +213,16 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
           sessionStates.set(sessionID, state)
           sessionLastAccess.set(sessionID, Date.now())
         } else {
-          log(`[${HOOK_NAME}] No model info available, cannot fallback`, { sessionID })
-          return
+          const sisyphusModel = pluginConfig?.agents?.sisyphus?.model as string | undefined
+          if (sisyphusModel) {
+            log(`[${HOOK_NAME}] Using sisyphus model for state creation (no agent detected)`, { sessionID, model: sisyphusModel })
+            state = createFallbackState(sisyphusModel)
+            sessionStates.set(sessionID, state)
+            sessionLastAccess.set(sessionID, Date.now())
+          } else {
+            log(`[${HOOK_NAME}] No model info available, cannot fallback`, { sessionID })
+            return
+          }
         }
       }
     } else {
@@ -161,11 +232,13 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     const result = prepareFallback(sessionID, state, fallbackModels, config)
 
     if (result.success && config.notify_on_fallback) {
+      const modelName = result.newModel?.split("/").pop() || result.newModel
+      const attemptInfo = `attempt ${state.attemptCount} of ${fallbackModels.length}`
       await deps.ctx.client.tui
         .showToast({
           body: {
             title: "Model Fallback",
-            message: `Switching to ${result.newModel?.split("/").pop() || result.newModel} for next request`,
+            message: `Switching to ${modelName} (${attemptInfo})`,
             variant: "warning",
             duration: 5000,
           },
@@ -192,5 +265,6 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     if (event.type === "session.stop") { await handleSessionStop(props); return }
     if (event.type === "session.idle") { handleSessionIdle(props); return }
     if (event.type === "session.error") { await handleSessionError(props); return }
+    if (event.type === "session.status") { await handleSessionStatus(props); return }
   }
 }
