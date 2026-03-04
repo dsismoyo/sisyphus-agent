@@ -3841,6 +3841,29 @@
       },
       "additionalProperties": false
     },
+    "toon_compression": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "threshold": {
+          "default": 5000,
+          "type": "number",
+          "minimum": 1
+        },
+        "maxEncodingSize": {
+          "type": "number",
+          "minimum": 10240
+        }
+      },
+      "required": [
+        "enabled",
+        "threshold"
+      ],
+      "additionalProperties": false
+    },
     "start_work": {
       "type": "object",
       "properties": {

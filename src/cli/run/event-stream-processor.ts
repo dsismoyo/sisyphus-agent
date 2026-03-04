@@ -1,5 +1,7 @@
 import pc from "picocolors"
-import type { RunContext, EventPayload } from "./types"
+import { safeCompress } from "../../shared/toon-compression"
+import type { RunContext, EventPayload, CompressionConfig } from "./types"
+import { DEFAULT_COMPRESSION_CONFIG } from "./types"
 import type { EventState } from "./event-state"
 import { logEventVerbose } from "./event-formatting"
 import {
@@ -14,6 +16,51 @@ import {
   handleTuiToast,
 } from "./event-handlers"
 
+function getCompressionConfig(ctx: RunContext): CompressionConfig {
+  if (ctx.compression) {
+    return {
+      enabled: ctx.compression.enabled,
+      threshold: ctx.compression.threshold,
+      maxEncodingSize: ctx.compression.maxEncodingSize,
+    }
+  }
+  return DEFAULT_COMPRESSION_CONFIG
+}
+
+function compressPayloadData(
+  data: unknown,
+  config: CompressionConfig,
+  isErrorResponse: boolean
+): string {
+  if (isErrorResponse) {
+    return JSON.stringify(data)
+  }
+  return safeCompress(data, config)
+}
+
+export function compressEventData(
+  data: unknown,
+  config: CompressionConfig
+): string {
+  const isErrorResponse =
+    typeof data === "object" &&
+    data !== null &&
+    "type" in data &&
+    (data as EventPayload).type === "session.error"
+
+  if (isErrorResponse) {
+    return JSON.stringify(data)
+  }
+  return safeCompress(data, config)
+}
+
+export function compressEventPayload(
+  payload: EventPayload,
+  config: CompressionConfig
+): string {
+  return compressEventData(payload, config)
+}
+
 export async function processEvents(
   ctx: RunContext,
   stream: AsyncIterable<unknown>,
@@ -26,13 +73,18 @@ export async function processEvents(
       const payload = event as EventPayload
       if (!payload?.type) {
         if (ctx.verbose) {
-          console.error(pc.dim(`[event] no type: ${JSON.stringify(event)}`))
+          const config = getCompressionConfig(ctx)
+          const eventStr = compressPayloadData(event, config, false)
+          console.error(pc.dim(`[event] no type: ${eventStr}`))
         }
         continue
       }
 
+      const config = getCompressionConfig(ctx)
+
       if (ctx.verbose) {
-        logEventVerbose(ctx, payload)
+        const compressedStr = compressEventPayload(payload, config)
+        console.error(pc.dim(`[event] ${compressedStr}`))
       }
 
       // Update last event timestamp for watchdog detection

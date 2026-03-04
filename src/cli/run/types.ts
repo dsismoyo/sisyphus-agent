@@ -33,6 +33,18 @@ export interface RunContext {
   directory: string
   abortController: AbortController
   verbose?: boolean
+  compression?: CompressionConfig
+}
+
+export interface CompressionConfig {
+  enabled: boolean
+  threshold: number
+  maxEncodingSize?: number
+}
+
+export const DEFAULT_COMPRESSION_CONFIG: CompressionConfig = {
+  enabled: false,
+  threshold: 5000,
 }
 
 export interface Todo {

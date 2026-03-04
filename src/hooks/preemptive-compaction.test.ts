@@ -119,7 +119,6 @@ describe("preemptive-compaction", () => {
   // #then should skip without fetching
   it("should skip gracefully when no cached token info exists", async () => {
     const hook = createPreemptiveCompactionHook(ctx as never, {} as never)
-
     const output = { title: "", output: "test", metadata: null }
     await hook["tool.execute.after"](
       { tool: "bash", sessionID: "ses_none", callID: "call_1" },
@@ -359,6 +358,142 @@ describe("preemptive-compaction", () => {
 
     //#then
     expect(ctx.client.session.summarize).not.toHaveBeenCalled()
+  })
+
+
+  // #given compression config enabled
+  // #when token info is cached
+  // #then hook should still function correctly
+  it("should work with compression enabled", async () => {
+    //#given
+    const hook = createPreemptiveCompactionHook(
+      ctx as never,
+      {},
+      undefined,
+      { enabled: true, threshold: 5000 }
+    )
+    const sessionID = "ses_compression_enabled"
+
+    await hook.event({
+      event: {
+        type: "message.updated",
+        properties: {
+          info: {
+            role: "assistant",
+            sessionID,
+            providerID: "anthropic",
+            modelID: "claude-sonnet-4-6",
+            finish: true,
+            tokens: {
+              input: 170000,
+              output: 1000,
+              reasoning: 0,
+              cache: { read: 10000, write: 0 },
+            },
+          },
+        },
+      },
+    })
+
+    //#when
+    const output = { title: "", output: "test", metadata: null }
+    await hook["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_1" },
+      output
+    )
+
+    //#then - summarize should still be triggered
+    expect(ctx.client.session.summarize).toHaveBeenCalled()
+  })
+
+  // #given compression config disabled
+  // #when token info is cached
+  // #then hook should still function correctly
+  it("should work with compression disabled", async () => {
+    //#given
+    const hook = createPreemptiveCompactionHook(
+      ctx as never,
+      {},
+      undefined,
+      { enabled: false, threshold: 5000 }
+    )
+    const sessionID = "ses_compression_disabled"
+
+    await hook.event({
+      event: {
+        type: "message.updated",
+        properties: {
+          info: {
+            role: "assistant",
+            sessionID,
+            providerID: "anthropic",
+            modelID: "claude-sonnet-4-6",
+            finish: true,
+            tokens: {
+              input: 170000,
+              output: 1000,
+              reasoning: 0,
+              cache: { read: 10000, write: 0 },
+            },
+          },
+        },
+      },
+    })
+
+    //#when
+    const output = { title: "", output: "test", metadata: null }
+    await hook["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_1" },
+      output
+    )
+
+    //#then - summarize should still be triggered
+    expect(ctx.client.session.summarize).toHaveBeenCalled()
+  })
+
+  // #given compression config with custom threshold
+  // #when token info is cached
+  // #then hook should still function correctly
+  it("should work with custom compression threshold", async () => {
+    //#given
+    const hook = createPreemptiveCompactionHook(
+      ctx as never,
+      {},
+      undefined,
+      { enabled: true, threshold: 100 }
+    )
+    const sessionID = "ses_custom_threshold"
+
+    await hook.event({
+      event: {
+        type: "message.updated",
+        properties: {
+          info: {
+            role: "assistant",
+            sessionID,
+            providerID: "anthropic",
+            modelID: "claude-sonnet-4-6",
+            finish: true,
+            tokens: {
+              input: 170000,
+              output: 1000,
+              reasoning: 0,
+              cache: { read: 10000, write: 0 },
+            },
+          },
+        },
+      },
+    })
+
+    //#when
+    const output = { title: "", output: "test", metadata: null }
+    await hook["tool.execute.after"](
+      { tool: "bash", sessionID, callID: "call_1" },
+      output
+    )
+
+    //#then - summarize should still be triggered
+    expect(ctx.client.session.summarize).toHaveBeenCalled()
   })
 
   it("should clear in-progress lock when summarize times out", async () => {

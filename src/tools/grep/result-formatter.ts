@@ -1,6 +1,29 @@
 import type { GrepResult, GrepMatch, CountResult } from "./types"
+import { safeCompress, shouldCompress } from "../../shared/toon-compression"
+import type { ToonCompressionConfig } from "../../config/schema/toon-compression"
 
-export function formatGrepResult(result: GrepResult): string {
+const DEFAULT_COMPRESSION_CONFIG: ToonCompressionConfig = {
+  enabled: false,
+  threshold: 5000,
+}
+
+function safeStringify(data: unknown): string {
+  try {
+    const serialized = JSON.stringify(data)
+    if (typeof serialized === "string") {
+      return serialized
+    }
+
+    return String(data)
+  } catch {
+    return String(data)
+  }
+}
+
+export function formatGrepResult(
+  result: GrepResult,
+  compressionConfig: ToonCompressionConfig = DEFAULT_COMPRESSION_CONFIG,
+): string {
   if (result.error) {
     return `Error: ${result.error}`
   }
@@ -12,11 +35,41 @@ export function formatGrepResult(result: GrepResult): string {
   const lines: string[] = []
   const isFilesOnlyMode = result.matches.every((match) => match.line === 0 && match.text.trim() === "")
 
+  // Files-only mode: return filenames immediately, skip compression
+  if (isFilesOnlyMode) {
+    const files = [...new Set(result.matches.map((m) => m.file))]
+    lines.push(`Found ${result.totalMatches} match(es) in ${result.filesSearched} file(s)`)
+    if (result.truncated) {
+      lines.push("[Output truncated due to size limit]")
+    }
+    lines.push("")
+    for (const file of files) {
+      lines.push(file)
+      lines.push("")
+    }
+    return lines.join("\n")
+  }
+
+  // Add header for non-files-only mode
   lines.push(`Found ${result.totalMatches} match(es) in ${result.filesSearched} file(s)`)
   if (result.truncated) {
     lines.push("[Output truncated due to size limit]")
   }
   lines.push("")
+
+  const shouldUseCompression =
+    compressionConfig.enabled
+    && result.matches.length >= 5
+    && shouldCompress(result.matches, compressionConfig.threshold)
+
+  if (shouldUseCompression) {
+    const compressed = safeCompress(result.matches, compressionConfig)
+    if (compressed !== safeStringify(result.matches)) {
+      lines.push("[Compressed matches]")
+      lines.push(compressed)
+      return lines.join("\n")
+    }
+  }
 
   const byFile = new Map<string, GrepMatch[]>()
   for (const match of result.matches) {
@@ -27,14 +80,12 @@ export function formatGrepResult(result: GrepResult): string {
 
   for (const [file, matches] of byFile) {
     lines.push(file)
-    if (!isFilesOnlyMode) {
-      for (const match of matches) {
-        const trimmedText = match.text.trim()
-        if (match.line === 0 && trimmedText === "") {
-          continue
-        }
-        lines.push(`  ${match.line}: ${trimmedText}`)
+    for (const match of matches) {
+      const trimmedText = match.text.trim()
+      if (match.line === 0 && trimmedText === "") {
+        continue
       }
+      lines.push(`  ${match.line}: ${trimmedText}`)
     }
     lines.push("")
   }

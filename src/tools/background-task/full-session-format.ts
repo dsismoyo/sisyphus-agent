@@ -4,9 +4,46 @@ import { extractMessages, getErrorMessage } from "./session-messages"
 import { formatMessageTime } from "./time-format"
 import { truncateText } from "./truncate-text"
 import { formatTaskStatus } from "./task-status-format"
+import { safeCompress, shouldCompress } from "../../shared/toon-compression"
+import type { ToonCompressionConfig } from "../../config/schema/toon-compression"
 
 const MAX_MESSAGE_LIMIT = 100
+function buildSessionHeader(
+  task: BackgroundTask,
+  totalMessages: number,
+  returnedMessages: number,
+  hasMore: boolean,
+): string[] {
+  return [
+    "# Full Session Output",
+    "",
+    `Task ID: ${task.id}`,
+    `Description: ${task.description}`,
+    `Status: ${task.status}`,
+    `Session ID: ${task.sessionID}`,
+    `Total messages: ${totalMessages}`,
+    `Returned: ${returnedMessages}`,
+    `Has more: ${hasMore ? "true" : "false"}`,
+    "",
+    "## Messages",
+  ]
+}
+
 const THINKING_MAX_CHARS = 2000
+
+const DEFAULT_COMPRESSION_CONFIG: ToonCompressionConfig = {
+  enabled: false,
+  threshold: 5000,
+}
+
+export interface FormatFullSessionOptions {
+  includeThinking: boolean
+  messageLimit?: number
+  sinceMessageId?: string
+  includeToolResults: boolean
+  thinkingMaxChars?: number
+  compressionConfig?: ToonCompressionConfig
+}
 
 function extractToolResultText(part: NonNullable<BackgroundOutputMessage["parts"]>[number]): string[] {
   if (typeof part.content === "string" && part.content.length > 0) {
@@ -33,17 +70,13 @@ function extractToolResultText(part: NonNullable<BackgroundOutputMessage["parts"
 export async function formatFullSession(
   task: BackgroundTask,
   client: BackgroundOutputClient,
-  options: {
-    includeThinking: boolean
-    messageLimit?: number
-    sinceMessageId?: string
-    includeToolResults: boolean
-    thinkingMaxChars?: number
-  }
+  options: FormatFullSessionOptions,
 ): Promise<string> {
   if (!task.sessionID) {
     return formatTaskStatus(task)
   }
+
+  const compressionConfig = options.compressionConfig ?? DEFAULT_COMPRESSION_CONFIG
 
   const messagesResult: BackgroundOutputMessagesResult = await client.session.messages({
     path: { id: task.sessionID },
@@ -102,17 +135,7 @@ export async function formatFullSession(
   const visibleMessages = limit !== undefined ? normalizedMessages.slice(0, limit) : normalizedMessages
 
   const lines: string[] = []
-  lines.push("# Full Session Output")
-  lines.push("")
-  lines.push(`Task ID: ${task.id}`)
-  lines.push(`Description: ${task.description}`)
-  lines.push(`Status: ${task.status}`)
-  lines.push(`Session ID: ${task.sessionID}`)
-  lines.push(`Total messages: ${normalizedMessages.length}`)
-  lines.push(`Returned: ${visibleMessages.length}`)
-  lines.push(`Has more: ${hasMore ? "true" : "false"}`)
-  lines.push("")
-  lines.push("## Messages")
+  lines.push(...buildSessionHeader(task, normalizedMessages.length, visibleMessages.length, hasMore))
 
   if (visibleMessages.length === 0) {
     lines.push("")
@@ -144,5 +167,36 @@ export async function formatFullSession(
     }
   }
 
-  return lines.join("\n")
+  const output = lines.join("\n")
+
+  // Check if output should be compressed
+  if (compressionConfig.enabled && output.length > compressionConfig.threshold) {
+    // Prepare structured message data for compression
+    const messageData = visibleMessages.map((m) => ({
+      id: m.id,
+      role: m.info?.role,
+      agent: m.info?.agent,
+      time: m.info?.time,
+      parts: m.parts?.map((part) => {
+        if (part.type === "thinking" && part.thinking) {
+          return { ...part, thinking: truncateText(part.thinking, thinkingMaxChars) }
+        }
+        if (part.type === "reasoning" && part.text) {
+          return { ...part, text: truncateText(part.text, thinkingMaxChars) }
+        }
+        return part
+      }),
+    }))
+
+    if (shouldCompress(messageData, compressionConfig.threshold)) {
+      const compressed = safeCompress(messageData, compressionConfig)
+      const header = buildSessionHeader(task, normalizedMessages.length, visibleMessages.length, hasMore)
+      header.push("")
+      header.push("[Compressed output]")
+      header.push(compressed)
+      return header.join("\n")
+    }
+  }
+
+  return output
 }

@@ -1,10 +1,12 @@
 import type { PluginInput } from "@opencode-ai/plugin"
+import type { ToonCompressionConfig } from "../../config/schema/toon-compression"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { CategoriesConfig, GitMasterConfig, BrowserAutomationProvider, AgentOverrides } from "../../config/schema"
 import type {
   AvailableCategory,
   AvailableSkill,
 } from "../../agents/dynamic-agent-prompt-builder"
+import { safeCompress } from "../../shared/toon-compression"
 
 export type OpencodeClient = PluginInput["client"]
 
@@ -82,4 +84,12 @@ export interface BuildSystemContentInput {
   agentName?: string
   availableCategories?: AvailableCategory[]
   availableSkills?: AvailableSkill[]
+  compressionConfig?: ToonCompressionConfig
+}
+
+export function compressDelegateTaskArgs(
+  args: DelegateTaskArgs,
+  config: ToonCompressionConfig
+): string {
+  return safeCompress(args, config)
 }

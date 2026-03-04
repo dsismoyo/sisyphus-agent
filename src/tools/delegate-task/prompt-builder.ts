@@ -1,5 +1,6 @@
 import type { BuildSystemContentInput } from "./types"
-import { buildPlanAgentSystemPrepend, isPlanAgent } from "./constants"
+import { buildPlanAgentSystemPrepend, isPlanAgent, PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS, PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS, buildPlanAgentSkillsSection } from "./constants"
+import { safeCompress, shouldCompress } from "../../shared/toon-compression"
 import { buildSystemContentWithTokenLimit } from "./token-limiter"
 
 const FREE_OR_LOCAL_PROMPT_TOKEN_LIMIT = 24000
@@ -20,6 +21,7 @@ function usesFreeOrLocalModel(model: { providerID: string; modelID: string; vari
 /**
  * Build the system content to inject into the agent prompt.
  * Combines skill content, category prompt append, and plan agent system prepend.
+ * Compresses large arrays using TOON format for token efficiency.
  */
 export function buildSystemContent(input: BuildSystemContentInput): string | undefined {
   const {
@@ -32,11 +34,87 @@ export function buildSystemContent(input: BuildSystemContentInput): string | und
     agentName,
     availableCategories,
     availableSkills,
+    compressionConfig,
   } = input
 
-  const planAgentPrepend = isPlanAgent(agentName)
-    ? buildPlanAgentSystemPrepend(availableCategories, availableSkills)
-    : ""
+  const threshold = compressionConfig?.threshold ?? 5000
+
+  // Check if arrays should be compressed
+  const shouldCompressCategories = availableCategories && shouldCompress(availableCategories, threshold)
+  const shouldCompressSkills = availableSkills && shouldCompress(availableSkills, threshold)
+
+  let planAgentPrepend: string
+
+  if (isPlanAgent(agentName)) {
+    if (compressionConfig?.enabled && (shouldCompressCategories || shouldCompressSkills)) {
+      // Build compressed version of plan agent prepend with ALL mandatory sections
+      // Strategy: Use static sections, but replace skills section with TOON-formatted version
+      const parts: string[] = []
+      parts.push(PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS)
+
+      // Build skills section - use TOON format for compressed arrays
+      if (shouldCompressCategories && availableCategories && shouldCompressSkills && availableSkills) {
+        // Both compressed - build TOON skills section
+        parts.push("")
+        parts.push("### AVAILABLE CATEGORIES (TOON format)")
+        parts.push("\n```toon")
+        parts.push(safeCompress(availableCategories, compressionConfig ?? { enabled: false, threshold: 5000 }))
+        parts.push("```")
+        parts.push("")
+        parts.push("### AVAILABLE SKILLS (TOON format)")
+        parts.push("\n```toon")
+        parts.push(safeCompress(availableSkills, compressionConfig ?? { enabled: false, threshold: 5000 }))
+        parts.push("```")
+      } else if (shouldCompressCategories && availableCategories) {
+        // Only categories compressed
+        parts.push("")
+        parts.push("### AVAILABLE CATEGORIES (TOON format)")
+        parts.push("\n```toon")
+        parts.push(safeCompress(availableCategories, compressionConfig ?? { enabled: false, threshold: 5000 }))
+        parts.push("```")
+        parts.push("")
+        // Skills uncompressed - use standard rendering
+        if (availableSkills && availableSkills.length > 0) {
+          const skillRows = availableSkills.map(s => `| \`${s.name}\` | ${s.description} |`).join("\n")
+          parts.push("### AVAILABLE SKILLS (ALWAYS EVALUATE ALL)")
+          parts.push("")
+          parts.push("Skills inject specialized expertise into the delegated agent.")
+          parts.push("YOU MUST evaluate EVERY skill and justify inclusions/omissions.")
+          parts.push("")
+          parts.push("| Skill | Domain |")
+          parts.push("|-------|--------|")
+          parts.push(skillRows)
+        }
+      } else if (shouldCompressSkills && availableSkills) {
+        // Only skills compressed - categories use standard rendering
+        if (availableCategories && availableCategories.length > 0) {
+          const categoryRows = availableCategories.map(c => `| \`${c.name}\` | ${c.description || c.name} | ${c.model || ""} |`).join("\n")
+          parts.push("")
+          parts.push("### AVAILABLE CATEGORIES")
+          parts.push("")
+          parts.push("| Category | Best For | Model |")
+          parts.push("|----------|----------|-------|")
+          parts.push(categoryRows)
+        }
+        parts.push("")
+        parts.push("### AVAILABLE SKILLS (TOON format)")
+        parts.push("\n```toon")
+        parts.push(safeCompress(availableSkills, compressionConfig ?? { enabled: false, threshold: 5000 }))
+        parts.push("```")
+      } else {
+        // Fallback: use standard skills section (shouldn't reach here given condition)
+        parts.push(buildPlanAgentSkillsSection(availableCategories, availableSkills))
+      }
+
+      parts.push("")
+      parts.push(PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS)
+      planAgentPrepend = parts.join("\n")
+    } else {
+      planAgentPrepend = buildPlanAgentSystemPrepend(availableCategories, availableSkills)
+    }
+  } else {
+    planAgentPrepend = ""
+  }
 
   const effectiveMaxPromptTokens = maxPromptTokens
     ?? (usesFreeOrLocalModel(model) ? FREE_OR_LOCAL_PROMPT_TOKEN_LIMIT : undefined)
