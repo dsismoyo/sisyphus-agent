@@ -1,4 +1,4 @@
-# src/agents/ — 11 Agent Definitions
+# src/agents/ - 14 Agent Definitions
 
 **Generated:** 2026-03-02
 
@@ -20,6 +20,9 @@ Agent factories following `createXXXAgent(model) → AgentConfig` pattern. Each 
 | **Momus** | gpt-5.2 | 0.1 | subagent | claude-opus-4-6 → gemini-3.1-pro | Plan reviewer |
 | **Atlas** | kimi-k2.5 | 0.1 | primary | claude-sonnet-4-6 → gpt-5.2 | Todo-list orchestrator |
 | **Prometheus** | claude-opus-4-6 | 0.1 | — | kimi-k2.5 → gpt-5.2 → gemini-3.1-pro | Strategic planner (internal) |
+| **Athena** | claude-opus-4-6 | 0.1 | primary | kimi-k2.5 → glm-4.7 → gpt-5.2 → gemini-3-pro | Interactive council orchestrator |
+| **Athena-Junior** | claude-opus-4-6 | 0.1 | subagent | kimi-k2.5 → glm-4.7 → gpt-5.2 → gemini-3-pro | Non-interactive council orchestrator |
+| **Council-Member** | gpt-5-nano | 0.1 | subagent | NONE | Independent council analyst |
 | **Sisyphus-Junior** | claude-sonnet-4-6 | 0.1 | all | user-configurable | Category-spawned executor |
 
 ## TOOL RESTRICTIONS
@@ -32,6 +35,9 @@ Agent factories following `createXXXAgent(model) → AgentConfig` pattern. Each 
 | Multimodal-Looker | ALL except read |
 | Atlas | task, call_omo_agent |
 | Momus | write, edit, task |
+| Athena | call_omo_agent |
+| Athena-Junior | call_omo_agent, question |
+| Council-Member | ALL except read, grep, glob, lsp_*, ast_grep_search (allow-list) |
 
 ## STRUCTURE
 
@@ -46,6 +52,10 @@ agents/
 ├── metis.ts               # Pre-planning
 ├── momus.ts               # Plan review
 ├── atlas/agent.ts         # Todo orchestrator
+├── athena/                # Multi-model council orchestrator
+│   ├── agent.ts           # Athena (interactive) agent factory
+│   ├── athena-junior-agent.ts  # Athena-Junior (non-interactive) agent factory
+│   └── council-member-agent.ts  # Council member agent factory
 ├── types.ts               # AgentFactory, AgentMode
 ├── agent-builder.ts       # buildAgent() composition
 ├── utils.ts               # Agent utilities
@@ -54,6 +64,7 @@ agents/
     ├── sisyphus-agent.ts
     ├── hephaestus-agent.ts
     ├── atlas-agent.ts
+    ├── council-member-agents.ts  # Council member registration
     ├── general-agents.ts  # collectPendingBuiltinAgents
     └── available-skills.ts
 ```

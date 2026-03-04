@@ -13,6 +13,7 @@ export function handleSessionIdleBackgroundEvent(args: {
   idleDeferralTimers: Map<string, ReturnType<typeof setTimeout>>
   validateSessionHasOutput: (sessionID: string) => Promise<boolean>
   checkSessionTodos: (sessionID: string) => Promise<boolean>
+  nudgeCouncilMemberIfNeeded?: (task: BackgroundTask, sessionID: string) => Promise<boolean>
   tryCompleteTask: (task: BackgroundTask, source: string) => Promise<boolean>
   emitIdleEvent: (sessionID: string) => void
 }): void {
@@ -22,6 +23,7 @@ export function handleSessionIdleBackgroundEvent(args: {
     idleDeferralTimers,
     validateSessionHasOutput,
     checkSessionTodos,
+    nudgeCouncilMemberIfNeeded,
     tryCompleteTask,
     emitIdleEvent,
   } = args
@@ -31,6 +33,7 @@ export function handleSessionIdleBackgroundEvent(args: {
 
   const task = findBySession(sessionID)
   if (!task || task.status !== "running") return
+
 
   const startedAt = task.startedAt
   if (!startedAt) return
@@ -53,6 +56,13 @@ export function handleSessionIdleBackgroundEvent(args: {
       log("[background-agent] session.idle already deferred:", { elapsedMs, taskId: task.id })
     }
     return
+  }
+
+  // Refresh lastUpdate to prevent stale timeout from racing with this async validation.
+  // Without this, checkAndInterruptStaleTasks can kill the task synchronously
+  // while validateSessionHasOutput is still awaiting an API response.
+  if (task.progress) {
+    task.progress.lastUpdate = new Date()
   }
 
   validateSessionHasOutput(sessionID)
@@ -83,6 +93,11 @@ export function handleSessionIdleBackgroundEvent(args: {
       if (hasIncompleteTodos) {
         log("[background-agent] Task has incomplete todos, waiting for todo-continuation:", task.id)
         return
+      }
+
+      if (nudgeCouncilMemberIfNeeded) {
+        const nudged = await nudgeCouncilMemberIfNeeded(task, sessionID)
+        if (nudged) return
       }
 
       await tryCompleteTask(task, "session.idle event")

@@ -11,6 +11,7 @@ import {
   getSessionAgent,
   subagentSessions,
 } from "../../features/claude-code-session-state"
+import { getAgentConfigKey } from "../../shared/agent-display-names"
 import type { ContextCollector } from "../../features/context-injector"
 
 export function createKeywordDetectorHook(ctx: PluginInput, _collector?: ContextCollector) {
@@ -43,6 +44,21 @@ export function createKeywordDetectorHook(ctx: PluginInput, _collector?: Context
 
       if (isPlannerAgent(currentAgent)) {
         detectedKeywords = detectedKeywords.filter((k) => k.type !== "ultrawork")
+      }
+
+      // Athena and Athena-Junior are council orchestrators — skip all keyword injections.
+      // search/analyze modes tell the agent to use explore agents and grep directly,
+      // which conflicts with Athena's job of launching council members via task calls.
+      // Use getAgentConfigKey to handle display name remapping ("Athena (Council)" → "athena").
+      const agentConfigKey = currentAgent ? getAgentConfigKey(currentAgent) : undefined
+      if (agentConfigKey === "athena" || agentConfigKey === "athena-junior") {
+        if (detectedKeywords.length > 0) {
+          log(`[keyword-detector] Skipping keywords for Athena (council orchestrator)`, {
+            sessionID: input.sessionID,
+            skippedTypes: detectedKeywords.map((k) => k.type),
+          })
+        }
+        return
       }
 
       if (detectedKeywords.length === 0) {

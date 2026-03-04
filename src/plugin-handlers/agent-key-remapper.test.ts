@@ -38,6 +38,7 @@ describe("remapAgentKeysToDisplayNames", () => {
       hephaestus: {},
       prometheus: {},
       atlas: {},
+      athena: {},
       metis: {},
       momus: {},
       "sisyphus-junior": {},
@@ -55,6 +56,8 @@ describe("remapAgentKeysToDisplayNames", () => {
     expect(result["prometheus"]).toBeUndefined()
     expect(result["Atlas (Plan Executor)"]).toBeDefined()
     expect(result["atlas"]).toBeUndefined()
+    expect(result["Athena (Council)"]).toBeDefined()
+    expect(result["athena"]).toBeUndefined()
     expect(result["Metis (Plan Consultant)"]).toBeDefined()
     expect(result["metis"]).toBeUndefined()
     expect(result["Momus (Plan Critic)"]).toBeDefined()

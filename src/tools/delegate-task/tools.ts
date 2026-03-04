@@ -105,6 +105,7 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
       subagent_type: tool.schema.string().optional().describe("REQUIRED if category not provided. Do NOT provide both category and subagent_type."),
       session_id: tool.schema.string().optional().describe("Existing Task session to continue"),
       command: tool.schema.string().optional().describe("The command that triggered this task"),
+      write_output_to_file: tool.schema.boolean().optional().describe("Write raw task output to file on completion"),
     },
     async execute(args: DelegateTaskArgs, toolContext) {
       const ctx = toolContext as ToolContextWithMetadata
@@ -235,6 +236,17 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         fallbackChain = resolution.fallbackChain
       }
 
+      // Athena-junior council sessions are long-running (members do deep work).
+      // Force background to avoid the 10-minute sync poll timeout.
+      const isAthenaJunior = agentToUse.toLowerCase() === "athena-junior"
+      if (isAthenaJunior && !runInBackground) {
+        log("[task] Forcing athena-junior to background — council sessions exceed sync poll timeout", {
+          originalRunInBackground: args.run_in_background,
+          agentToUse,
+        })
+      }
+      const effectiveRunInBackground = runInBackground || isAthenaJunior
+
       const systemContent = buildSystemContent({
         skillContent,
         skillContents,
@@ -246,8 +258,8 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         availableSkills,
       })
 
-      if (runInBackground) {
-        return executeBackgroundTask(args, ctx, options, parentContext, agentToUse, categoryModel, systemContent, fallbackChain)
+      if (effectiveRunInBackground) {
+        return executeBackgroundTask(args, ctx, options, parentContext, agentToUse, categoryModel, systemContent, fallbackChain, isAthenaJunior)
       }
 
       return executeSyncTask(args, ctx, options, parentContext, agentToUse, categoryModel, systemContent, modelInfo, fallbackChain)

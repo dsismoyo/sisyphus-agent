@@ -78,6 +78,13 @@ export async function applyAgentConfig(params: {
   const useTaskSystem = params.pluginConfig.experimental?.task_system ?? false;
   const disableOmoEnv = params.pluginConfig.experimental?.disable_omo_env ?? false;
 
+  const athenaCouncilConfig = params.pluginConfig.agents?.athena?.council
+  const athenaConfig = params.pluginConfig.agents?.athena
+  const athenaNonInteractiveConfig = {
+    non_interactive_mode: athenaConfig?.non_interactive_mode,
+    non_interactive_members: athenaConfig?.non_interactive_members,
+    non_interactive_member_list: athenaConfig?.non_interactive_member_list,
+  }
   const builtinAgents = await createBuiltinAgents(
     migratedDisabledAgents,
     params.pluginConfig.agents,
@@ -91,7 +98,10 @@ export async function applyAgentConfig(params: {
     currentModel,
     disabledSkills,
     useTaskSystem,
+    athenaCouncilConfig,
     disableOmoEnv,
+    athenaConfig?.bulk_launch ?? false,
+    athenaNonInteractiveConfig,
   );
 
   const includeClaudeAgents = params.pluginConfig.claude_code?.agents ?? true;

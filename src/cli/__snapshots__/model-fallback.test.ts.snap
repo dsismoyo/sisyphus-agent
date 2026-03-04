@@ -446,6 +446,24 @@ exports[`generateModelConfig all native providers uses preferred models from fal
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/dev/assets/oh-my-opencode.schema.json",
   "agents": {
+    "athena": {
+      "council": {
+        "members": [
+          {
+            "model": "anthropic/claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+          },
+          {
+            "model": "openai/gpt-5.3-codex",
+            "name": "GPT 5.3 Codex",
+          },
+          {
+            "model": "google/gemini-3-pro",
+            "name": "Gemini Pro 3",
+          },
+        ],
+      },
+    },
     "atlas": {
       "model": "anthropic/claude-sonnet-4-5",
     },
@@ -520,6 +538,24 @@ exports[`generateModelConfig all native providers uses preferred models with isM
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/dev/assets/oh-my-opencode.schema.json",
   "agents": {
+    "athena": {
+      "council": {
+        "members": [
+          {
+            "model": "anthropic/claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+          },
+          {
+            "model": "openai/gpt-5.3-codex",
+            "name": "GPT 5.3 Codex",
+          },
+          {
+            "model": "google/gemini-3-pro",
+            "name": "Gemini Pro 3",
+          },
+        ],
+      },
+    },
     "atlas": {
       "model": "anthropic/claude-sonnet-4-5",
     },
@@ -1196,6 +1232,20 @@ exports[`generateModelConfig mixed provider scenarios uses Gemini + Claude combi
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/dev/assets/oh-my-opencode.schema.json",
   "agents": {
+    "athena": {
+      "council": {
+        "members": [
+          {
+            "model": "anthropic/claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+          },
+          {
+            "model": "google/gemini-3-pro",
+            "name": "Gemini Pro 3",
+          },
+        ],
+      },
+    },
     "atlas": {
       "model": "anthropic/claude-sonnet-4-5",
     },
@@ -1336,6 +1386,24 @@ exports[`generateModelConfig mixed provider scenarios uses all providers togethe
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/dev/assets/oh-my-opencode.schema.json",
   "agents": {
+    "athena": {
+      "council": {
+        "members": [
+          {
+            "model": "anthropic/claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+          },
+          {
+            "model": "openai/gpt-5.3-codex",
+            "name": "GPT 5.3 Codex",
+          },
+          {
+            "model": "google/gemini-3-pro",
+            "name": "Gemini Pro 3",
+          },
+        ],
+      },
+    },
     "atlas": {
       "model": "opencode/kimi-k2.5-free",
     },
@@ -1410,6 +1478,24 @@ exports[`generateModelConfig mixed provider scenarios uses all providers with is
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-opencode/dev/assets/oh-my-opencode.schema.json",
   "agents": {
+    "athena": {
+      "council": {
+        "members": [
+          {
+            "model": "anthropic/claude-opus-4-6",
+            "name": "Claude Opus 4.6",
+          },
+          {
+            "model": "openai/gpt-5.3-codex",
+            "name": "GPT 5.3 Codex",
+          },
+          {
+            "model": "google/gemini-3-pro",
+            "name": "Gemini Pro 3",
+          },
+        ],
+      },
+    },
     "atlas": {
       "model": "opencode/kimi-k2.5-free",
     },

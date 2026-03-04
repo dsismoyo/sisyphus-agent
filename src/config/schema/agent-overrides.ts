@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { AthenaConfigSchema } from "./athena"
 import { FallbackModelsSchema } from "./fallback-models"
 import { AgentPermissionSchema } from "./internal/permission"
 
@@ -55,6 +56,14 @@ export const AgentOverrideConfigSchema = z.object({
     .optional(),
 })
 
+export const AthenaOverrideConfigSchema = AgentOverrideConfigSchema.extend({
+  council: AthenaConfigSchema.shape.council.optional(),
+  bulk_launch: AthenaConfigSchema.shape.bulk_launch.optional(),
+  non_interactive_mode: AthenaConfigSchema.shape.non_interactive_mode.optional(),
+  non_interactive_members: AthenaConfigSchema.shape.non_interactive_members.optional(),
+  non_interactive_member_list: AthenaConfigSchema.shape.non_interactive_member_list.optional(),
+})
+
 export const AgentOverridesSchema = z.object({
   build: AgentOverrideConfigSchema.optional(),
   plan: AgentOverrideConfigSchema.optional(),
@@ -72,6 +81,9 @@ export const AgentOverridesSchema = z.object({
   explore: AgentOverrideConfigSchema.optional(),
   "multimodal-looker": AgentOverrideConfigSchema.optional(),
   atlas: AgentOverrideConfigSchema.optional(),
+  "council-member": AgentOverrideConfigSchema.optional(),
+  athena: AthenaOverrideConfigSchema.optional(),
+  "athena-junior": AthenaOverrideConfigSchema.optional(),
 })
 
 export type AgentOverrideConfig = z.infer<typeof AgentOverrideConfigSchema>

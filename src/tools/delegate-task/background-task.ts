@@ -6,6 +6,7 @@ import { storeToolMetadata } from "../../features/tool-metadata-store"
 import { formatDetailedError } from "./error-formatting"
 import { getSessionTools } from "../../shared/session-tools-store"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
+import { COUNCIL_DEFAULTS } from "../../agents/athena/constants"
 
 export async function executeBackgroundTask(
   args: DelegateTaskArgs,
@@ -16,6 +17,7 @@ export async function executeBackgroundTask(
   categoryModel: { providerID: string; modelID: string; variant?: string } | undefined,
   systemContent: string | undefined,
   fallbackChain?: FallbackEntry[],
+  isLongRunningCouncil?: boolean,
 ): Promise<string> {
   const { manager } = executorCtx
 
@@ -34,6 +36,7 @@ export async function executeBackgroundTask(
       skills: args.load_skills.length > 0 ? args.load_skills : undefined,
       skillContent: systemContent,
       category: args.category,
+      writeOutputToFile: args.write_output_to_file,
     })
 
     // OpenCode TUI's `Task` tool UI calculates toolcalls by looking up
@@ -74,6 +77,12 @@ export async function executeBackgroundTask(
       storeToolMetadata(ctx.sessionID, ctx.callID, unstableMeta)
     }
 
+    const waitInstruction = isLongRunningCouncil
+      ? `This task was automatically backgrounded because council sessions are long-running.
+Use \`background_wait(task_ids=["${task.id}"], timeout=${COUNCIL_DEFAULTS.BACKGROUND_WAIT_TIMEOUT_MS})\` to block until completion, then \`background_output(task_id="${task.id}")\` to retrieve the result.
+Do NOT poll background_output repeatedly \u2014 background_wait will return when the task finishes. Note: all timeouts are in milliseconds (ms).`
+      : `System notifies on completion. Use \`background_output\` with task_id="${task.id}" to check.`
+
     return `Background task launched.
 
 Task ID: ${task.id}
@@ -81,7 +90,7 @@ Description: ${task.description}
 Agent: ${task.agent}${args.category ? ` (category: ${args.category})` : ""}
 Status: ${task.status}
 
-System notifies on completion. Use \`background_output\` with task_id="${task.id}" to check.
+${waitInstruction}
 
 <task_metadata>
 session_id: ${sessionId}

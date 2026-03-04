@@ -26,6 +26,9 @@ export function applyToolConfig(params: {
     LspCodeActionResolve: false,
     "task_*": false,
     teammate: false,
+    prepare_council_prompt: false,
+    council_finalize: false,
+    athena_council: false,
     ...(params.pluginConfig.experimental?.task_system
       ? { todowrite: false, todoread: false }
       : {}),
@@ -97,11 +100,39 @@ export function applyToolConfig(params: {
       ...denyTodoTools,
     };
   }
+  // NOTE: Athena/council tool restrictions are also defined in:
+  // - src/agents/athena/agent.ts (AgentConfig permission format)
+  // - src/shared/agent-tool-restrictions.ts (boolean format for session.prompt)
+  // Keep all three in sync when modifying.
+  const athena = agentByKey(params.agentResult, "athena");
+  if (athena) {
+    athena.permission = {
+      ...athena.permission,
+      task: "allow",
+      prepare_council_prompt: "allow",
+      council_finalize: "allow",
+      athena_council: "allow",
+      question: questionPermission,
+    };
+  }
+  const athenaJunior = agentByKey(params.agentResult, "athena-junior");
+  if (athenaJunior) {
+    athenaJunior.permission = {
+      ...athenaJunior.permission,
+      prepare_council_prompt: "allow",
+      council_finalize: "allow",
+      athena_council: "allow",
+      question: "deny",
+    };
+  }
 
   params.config.permission = {
     webfetch: "allow",
     external_directory: "allow",
     ...(params.config.permission as Record<string, unknown>),
     task: "deny",
+    prepare_council_prompt: "deny",
+    council_finalize: "deny",
+    athena_council: "deny",
   };
 }

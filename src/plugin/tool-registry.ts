@@ -10,6 +10,7 @@ import {
   builtinTools,
   createBackgroundTools,
   createCallOmoAgent,
+  createSwitchAgentTool,
   createLookAt,
   createSkillMcpTool,
   createSkillTool,
@@ -25,7 +26,10 @@ import {
   createTaskList,
   createTaskUpdateTool,
   createHashlineEditTool,
+  createPrepareCouncilPromptTool,
+  createAthenaCouncilTool,
 } from "../tools"
+import { createCouncilFinalize } from "../tools/council-archive"
 import { getMainSessionID } from "../features/claude-code-session-state"
 import { filterDisabledTools } from "../shared/disabled-tools"
 import { log } from "../shared"
@@ -105,6 +109,7 @@ export function createToolRegistry(args: {
     mcpManager: managers.skillMcpManager,
     getSessionID: getSessionIDForMcp,
     gitMasterConfig: pluginConfig.git_master,
+    directory: ctx.directory,
   })
 
   const taskSystemEnabled = pluginConfig.experimental?.task_system ?? false
@@ -130,6 +135,9 @@ export function createToolRegistry(args: {
     ...createSessionManagerTools(ctx),
     ...backgroundTools,
     call_omo_agent: callOmoAgent,
+    switch_agent: createSwitchAgentTool({
+      client: ctx.client,
+    }),
     ...(lookAt ? { look_at: lookAt } : {}),
     task: delegateTask,
     skill_mcp: skillMcpTool,
@@ -137,6 +145,13 @@ export function createToolRegistry(args: {
     interactive_bash,
     ...taskToolsRecord,
     ...hashlineToolsRecord,
+    prepare_council_prompt: createPrepareCouncilPromptTool(ctx.directory),
+    council_finalize: createCouncilFinalize(ctx.directory),
+    athena_council: createAthenaCouncilTool({
+      backgroundManager: managers.backgroundManager,
+      councilConfig: pluginConfig.agents?.athena?.council,
+      directory: ctx.directory,
+    }),
   }
 
   const filteredTools = filterDisabledTools(allTools, pluginConfig.disabled_tools)

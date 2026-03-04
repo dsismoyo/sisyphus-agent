@@ -182,7 +182,7 @@ async function formatMcpCapabilities(
   return sections.join("\n")
 }
 
-export function createSkillTool(options: SkillLoadOptions = {}): ToolDefinition {
+export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
   let cachedSkills: LoadedSkill[] | null = null
   let cachedCommands: CommandInfo[] | null = options.commands ?? null
   let cachedDescription: string | null = null
@@ -190,7 +190,7 @@ export function createSkillTool(options: SkillLoadOptions = {}): ToolDefinition 
   const getSkills = async (): Promise<LoadedSkill[]> => {
     if (options.skills) return options.skills
     if (cachedSkills) return cachedSkills
-    cachedSkills = await getAllSkills({disabledSkills: options?.disabledSkills})
+    cachedSkills = await getAllSkills({disabledSkills: options?.disabledSkills, directory: options?.directory})
     return cachedSkills
   }
 
@@ -254,7 +254,7 @@ export function createSkillTool(options: SkillLoadOptions = {}): ToolDefinition 
           body = injectGitMasterConfig(body, options.gitMasterConfig)
         }
 
-        const dir = matchedSkill.path ? dirname(matchedSkill.path) : matchedSkill.resolvedPath || process.cwd()
+        const dir = matchedSkill.path ? dirname(matchedSkill.path) : matchedSkill.resolvedPath || options.directory
 
         const output = [
           `## Skill: ${matchedSkill.name}`,
@@ -313,5 +313,3 @@ export function createSkillTool(options: SkillLoadOptions = {}): ToolDefinition 
     },
   })
 }
-
-export const skill: ToolDefinition = createSkillTool()
